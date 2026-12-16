@@ -41,8 +41,10 @@ $("#file").addEventListener("change", async (e) => {
     return;
   }
   canvasImg = downscale(img, 1280);
-  $("#preview").src = canvasImg.toDataURL("image/jpeg", 0.9);
-  $("#preview").hidden = false;
+  const url = canvasImg.toDataURL("image/jpeg", 0.9);
+  $("#preview").src = url; $("#previewBg").src = url;
+  $("#preview").hidden = false; $("#previewBg").hidden = false; $("#changeTip").hidden = false;
+  $("#uploadBox").classList.add("has-img");
   $("#uploadTip").hidden = true;
   $("#go").disabled = false;
 });
@@ -78,8 +80,8 @@ const modelState = { pct: 0, ready: false, error: null };
 function setModelStatus() {
   const el = $("#modelStatus");
   if (!el) return;
-  if (modelState.error) el.textContent = "识别模型加载失败，点「开始诊断」会自动重试";
-  else if (modelState.ready) el.innerHTML = "✓ 识别模型已就绪，诊断只需几秒";
+  if (modelState.error) el.textContent = "识别模型加载失败，点「生成我的美学报告」会自动重试";
+  else if (modelState.ready) el.innerHTML = "✓ 识别模型已就绪，几秒就能出报告";
   else el.textContent = modelState.pct == null ? "识别模型准备中…（只有第一次需要）" : `识别模型准备中 ${modelState.pct}%（只有第一次需要）`;
   const s = document.querySelector("#steps li");
   if (s) s.textContent = modelState.ready || modelState.pct == null ? "加载面部识别模型" : `加载面部识别模型 ${modelState.pct}%`;

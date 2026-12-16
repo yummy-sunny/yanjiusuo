@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-<title>颜究所 · AI 面部美学诊断</title>
-<link rel="stylesheet" href="css/style.css" />
+<title>颜究所 · AI 面部美学报告</title>
+<link rel="stylesheet" href="css/style.css?v=4" />
 </head>
 <body>
 <div id="app">
@@ -13,7 +13,7 @@
   <section id="home" class="screen active">
     <div class="hero">
       <div class="brand">YANJIUSUO · FACE LAB</div>
-      <h1>颜究所<br /><span>AI 面部美学诊断</span></h1>
+      <h1>颜究所<br /><span>AI 面部美学报告</span></h1>
       <p class="hero-sub">真实测量三庭五眼 · 每个结论都有数据</p>
     </div>
 
@@ -34,7 +34,9 @@
         <label>上传正脸照</label>
         <label class="upload" id="uploadBox">
           <input type="file" id="file" accept="image/*" hidden />
+          <img id="previewBg" alt="" hidden />
           <img id="preview" alt="" hidden />
+          <span id="changeTip" hidden>点击更换照片</span>
           <div id="uploadTip">
             <div class="plus">＋</div>
             <div>点击选择照片</div>
@@ -43,7 +45,7 @@
         </label>
       </div>
       <div id="err" class="err" hidden></div>
-      <button id="go" class="btn primary" disabled>开始诊断</button>
+      <button id="go" class="btn primary" disabled>生成我的美学报告</button>
       <p class="privacy" id="modelStatus">识别模型准备中…</p>
       <p class="privacy">照片只在你的手机上分析，<b>不会上传到任何服务器</b></p>
     </div>
@@ -76,7 +78,7 @@
 </div>
 
 <canvas id="posterCanvas" width="750" height="1334" hidden></canvas>
-<script type="module" src="js/app.js?v=3"></script>
+<script type="module" src="js/app.js?v=4"></script>
 <script>
   // 兜底：脚本没加载成功时（例如直接双击 index.html 打开），告诉用户怎么办
   function __showBootErr(msg) {
