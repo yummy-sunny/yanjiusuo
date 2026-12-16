@@ -96,6 +96,25 @@ button { font: inherit; cursor: pointer; border: 0; }
 .fill { height: 100%; background: linear-gradient(90deg, #e9a5b1, var(--rose)); border-radius: 99px; }
 .bar small { font-size: 12px; color: var(--muted); }
 
+/* 好玩模块 */
+.star { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.star:last-of-type { border: 0; }
+.star-top { display: flex; justify-content: space-between; align-items: baseline; }
+.star-top b { font-size: 15px; }
+.star .pct { color: var(--rose); font-weight: 700; font-size: 16px; }
+.star.first .star-top b { font-size: 19px; }
+.star.first .pct { font-size: 24px; }
+.star small { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.regions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 6px 0 10px; }
+.region { position: relative; background: var(--cream); border-radius: 12px; padding: 12px 10px 10px; text-align: center; }
+.region small { font-size: 12px; color: var(--muted); }
+.region b { display: block; font-size: 28px; color: var(--ink); margin: 2px 0 4px; }
+.region p { font-size: 11px; color: var(--muted); margin: 0; line-height: 1.6; }
+.region.best { background: var(--ink); }
+.region.best small, .region.best p { color: #f0c9cf; }
+.region.best b { color: #fff; }
+.region em { position: absolute; top: -8px; right: 8px; background: var(--rose); color: #fff; font-style: normal; font-size: 11px; padding: 2px 8px; border-radius: 99px; }
+
 .grid9 { display: grid; grid-template-columns: 30px repeat(3, 1fr); gap: 4px; font-size: 11px; text-align: center; margin: 8px 0 12px; }
 .grid9 div { padding: 9px 2px; border-radius: 6px; background: var(--cream); color: var(--muted); }
 .grid9 .ax { background: none; color: var(--ink); font-weight: 700; display: flex; align-items: center; justify-content: center; }

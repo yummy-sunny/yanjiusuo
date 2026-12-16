@@ -8,30 +8,60 @@ const r2 = (v) => Math.round(v * 100) / 100;
 const lift = (raw) => Math.round(55 + clamp(raw, 40, 100) * 0.45);
 
 // ---------------- 1. 分类 ----------------
+// 三档判断：落在分界线 ±band 以内时，逻辑上按"标准"处理，显示为"接近标准"，避免硬判出错
+function tri(v, lo, hi, band, L) {
+  if (v > hi + band) return [L.high, L.high];
+  if (v < lo - band) return [L.low, L.low];
+  if (v > hi - band) return [L.mid, L.highNear];
+  if (v < lo + band) return [L.mid, L.lowNear];
+  return [L.mid, L.mid];
+}
+
+function shapeOf(F, LW, jaw, chin, fore) {
+  // 注：脸长从关键点上缘算起（低于真实发际线），所以长宽比整体比肉眼看到的小
+  if (LW >= 1.38) return "长脸";
+  if (jaw >= 0.86 && LW < 1.3) return "方脸";
+  if (LW < 1.08 && jaw < 0.86) return "圆脸";
+  if (fore < 0.78 && jaw < 0.78) return "菱形脸";
+  if (fore >= 0.88 && chin < 0.42) return "心形脸";
+  if (chin < 0.42 && jaw < 0.8) return F ? "瓜子脸" : "V型脸";
+  return F ? "鹅蛋脸" : "椭圆脸";
+}
+const SHAPE_ADJ = { 长脸: "偏长", 方脸: "带点方", 圆脸: "偏圆", 菱形脸: "偏菱形", 心形脸: "偏心形", 瓜子脸: "偏瓜子", V型脸: "偏V", 鹅蛋脸: "偏鹅蛋", 椭圆脸: "偏椭圆" };
+
+function eyeOf(F, ear, tilt) {
+  if (tilt > 5 && ear < 0.32) return "狐狸眼";
+  if (tilt < -1.5) return F ? "小鹿眼" : "下垂眼";
+  if (ear > 0.38) return F ? "圆杏眼" : "圆眼";
+  if (ear < 0.27) return F ? "细长眼" : "丹凤眼";
+  return "杏仁眼";
+}
+
+// 把数值轻微挪动一下，看结论会不会变：会变 = 处在两种类型之间
+function neighbor(primary, fn, variants) {
+  for (const args of variants) { const alt = fn(...args); if (alt !== primary) return alt; }
+  return null;
+}
+
 export function classify(m, user) {
   const F = user.gender === "f";
   const { LW, jawRatio, chinRatio, foreRatio } = m.face;
 
-  let shape;
-  // 注：脸长从关键点上缘算起（低于真实发际线），所以长宽比整体比肉眼看到的小
-  if (LW >= 1.38) shape = "长脸";
-  else if (jawRatio >= 0.86 && LW < 1.3) shape = "方脸";
-  else if (LW < 1.08 && jawRatio < 0.86) shape = "圆脸";
-  else if (foreRatio < 0.78 && jawRatio < 0.78) shape = "菱形脸";
-  else if (foreRatio >= 0.88 && chinRatio < 0.42) shape = "心形脸";
-  else if (chinRatio < 0.42 && jawRatio < 0.8) shape = F ? "瓜子脸" : "V型脸";
-  else shape = F ? "鹅蛋脸" : "椭圆脸";
+  const shape = shapeOf(F, LW, jawRatio, chinRatio, foreRatio);
+  const shapeVariants = [];
+  for (const dl of [-0.03, 0, 0.03]) for (const dj of [-0.02, 0, 0.02]) for (const dc of [-0.02, 0.02]) shapeVariants.push([F, LW + dl, jawRatio + dj, chinRatio + dc, foreRatio]);
+  for (const df of [-0.02, 0.02]) shapeVariants.push([F, LW, jawRatio, chinRatio, foreRatio + df]);
+  const shapeAlt = neighbor(shape, shapeOf, shapeVariants);
+  const shapeLabel = shapeAlt ? `${SHAPE_ADJ[shapeAlt]}的${shape}` : shape;
 
   const { ear, tilt, eyeToFace, interRatio } = m.eyes;
-  let eye;
-  if (tilt > 5 && ear < 0.32) eye = "狐狸眼";
-  else if (tilt < -1.5) eye = F ? "小鹿眼" : "下垂眼";
-  else if (ear > 0.38) eye = F ? "圆杏眼" : "圆眼";
-  else if (ear < 0.27) eye = F ? "细长眼" : "丹凤眼";
-  else eye = "杏仁眼";
-  const eyeSize = eyeToFace > 0.215 ? "偏大" : eyeToFace < 0.185 ? "偏小巧" : "适中";
+  const eye = eyeOf(F, ear, tilt);
+  const eyeAlt = neighbor(eye, eyeOf, [[F, ear + 0.015, tilt], [F, ear - 0.015, tilt], [F, ear, tilt + 1], [F, ear, tilt - 1]]);
+  const eyeLabel = eyeAlt ? `${eye}（带点${eyeAlt}感）` : eye;
+
+  const [eyeSize, eyeSizeL] = tri(eyeToFace, 0.185, 0.215, 0.006, { low: "偏小巧", mid: "适中", high: "偏大", lowNear: "适中", highNear: "适中偏大" });
   // 关键点的内眼角落在泪阜内侧，算出的眼宽比肉眼略小，标准范围按 1.05–1.32 校准
-  const eyeDist = interRatio > 1.32 ? "眼距偏宽" : interRatio < 1.05 ? "眼距偏近" : "标准眼距";
+  const [eyeDist, eyeDistL] = tri(interRatio, 1.05, 1.32, 0.05, { low: "眼距偏近", mid: "标准眼距", high: "眼距偏宽", lowNear: "接近标准眼距（略近）", highNear: "接近标准眼距（略宽）" });
 
   const { browLift, browArch, browGap } = m.brows;
   let brow;
@@ -39,18 +69,20 @@ export function classify(m, user) {
   else if (browArch > 0.11) brow = F ? "柳叶弯眉" : "弧形眉";
   else if (browArch < 0.06) brow = "平直眉";
   else brow = "自然弧眉";
-  const browDist = browGap < 0.3 ? "眉眼距近" : browGap > 0.62 ? "眉眼距偏远" : "眉眼距适中";
+  const [browDist, browDistL] = tri(browGap, 0.3, 0.62, 0.04, { low: "眉眼距近", mid: "眉眼距适中", high: "眉眼距偏远", lowNear: "眉眼距适中（略近）", highNear: "眉眼距适中（略远）" });
 
   const { noseToInter } = m.nose;
-  const noseWidth = noseToInter > 1.12 ? "鼻翼偏宽" : noseToInter < 0.88 ? "鼻翼窄挺" : "鼻翼适中";
+  const [noseWidth, noseWidthL] = tri(noseToInter, 0.88, 1.12, 0.04, { low: "鼻翼窄挺", mid: "鼻翼适中", high: "鼻翼偏宽", lowNear: "鼻翼适中偏窄", highNear: "鼻翼适中偏宽" });
 
   const { lipRatio, lipThick, mouthToNose } = m.lips;
-  const lip = lipThick > 0.11 ? "丰润唇" : lipThick < 0.07 ? "薄唇" : "标准唇";
+  const [lip, lipL] = tri(lipThick, 0.07, 0.11, 0.005, { low: "薄唇", mid: "标准唇", high: "丰润唇", lowNear: "标准唇（偏薄）", highNear: "标准唇（偏丰润）" });
   const lipBalance = lipRatio < 1.15 ? "上唇偏厚" : lipRatio > 2.1 ? "下唇偏厚" : "上下唇比例协调";
-  const mouthWidth = mouthToNose > 1.75 ? "嘴型偏宽" : mouthToNose < 1.35 ? "嘴型小巧" : "嘴型适中";
+  const [mouthWidth, mouthWidthL] = tri(mouthToNose, 1.35, 1.75, 0.05, { low: "嘴型小巧", mid: "嘴型适中", high: "嘴型偏宽", lowNear: "嘴型适中偏小", highNear: "嘴型适中偏宽" });
 
   const { lipChin } = m.thirds;
-  const chin = lipChin > 2.3 ? "下巴偏长" : lipChin < 1.6 ? "下巴偏短" : "下巴比例标准";
+  const [chin, chinL] = tri(lipChin, 1.6, 2.3, 0.12, { low: "下巴偏短", mid: "下巴比例标准", high: "下巴偏长", lowNear: "下巴接近标准（略短）", highNear: "下巴接近标准（略长）" });
+
+  const disp = { shape: shapeLabel, eye: eyeLabel, eyeSize: eyeSizeL, eyeDist: eyeDistL, browDist: browDistL, noseWidth: noseWidthL, lip: lipL, mouthWidth: mouthWidthL, chin: chinL };
 
   // 肤色
   const sk = m.skin;
@@ -74,7 +106,7 @@ export function classify(m, user) {
   curve += tilt > 5 ? -1 : 0;
   const line = curve >= 2 ? 0 : curve <= -1 ? 2 : 1; // 0曲 1中 2直
 
-  return { shape, eye, eyeSize, eyeDist, brow, browDist, noseWidth, lip, lipBalance, mouthWidth, chin, tone, undertone, season, volume, line, sizeIndex: size, curveIndex: curve };
+  return { shape, eye, eyeSize, eyeDist, brow, browDist, noseWidth, lip, lipBalance, mouthWidth, chin, tone, undertone, season, volume, line, sizeIndex: size, curveIndex: curve, disp };
 }
 
 // ---------------- 2. 风格九宫格 ----------------
@@ -176,32 +208,32 @@ export function features(m, c, user) {
   const e = m.eyes;
   return [
     {
-      icon: "眼", name: "眼睛", tags: [c.eye, c.eyeSize, c.eyeDist],
+      icon: "眼", name: "眼睛", tags: [c.disp.eye, c.disp.eyeSize, c.disp.eyeDist],
       data: `眼宽占脸宽 ${Math.round(e.eyeToFace * 100)}%｜眼睛高宽比 ${r2(e.ear)}｜外眼角${e.tilt >= 0 ? "上扬" : "下垂"} ${r1(Math.abs(e.tilt))}°`,
       good: eyeGood(c, e),
       tips: F ? eyeTipsF(c) : eyeTipsM(c),
     },
     {
-      icon: "眉", name: "眉毛", tags: [c.brow, c.browDist],
+      icon: "眉", name: "眉毛", tags: [c.brow, c.disp.browDist],
       data: `眉眼距离 = ${r2(m.brows.browGap)} 个眼宽｜眉尾${m.brows.browLift >= 0 ? "高于" : "低于"}眉头 ${Math.round(Math.abs(m.brows.browLift) * 100)}%`,
       good: [c.brow === "平直眉" ? "平直眉显年轻、显温和" : c.brow.includes("挑") || c.brow === "剑眉" ? "眉尾上扬，显得精神有气场" : "眉形有自然弧度，柔和耐看"],
       tips: browTips(c, F),
     },
     {
-      icon: "鼻", name: "鼻子", tags: [c.noseWidth],
+      icon: "鼻", name: "鼻子", tags: [c.disp.noseWidth],
       data: `鼻翼宽 = ${r2(m.nose.noseToInter)} 倍内眼角间距｜鼻长占脸长 ${Math.round(m.nose.noseLenRatio * 100)}%`,
       good: [c.noseWidth === "鼻翼适中" ? "鼻翼宽度和眼距匹配，是标准的协调比例" : c.noseWidth === "鼻翼窄挺" ? "鼻翼窄而利落，正面看很精致" : "鼻头有肉感，显得亲和、有福气"],
       tips: F ? (c.noseWidth === "鼻翼偏宽" ? ["鼻翼两侧用比肤色深 1 号的阴影轻扫", "高光只打在鼻梁中段和鼻尖一个点"] : ["鼻影可省略，保持自然更高级", "鼻梁中段一点高光即可提升立体感"])
         : (c.noseWidth === "鼻翼偏宽" ? ["选眼镜时选鼻托偏高的款式", "注意鼻翼两侧清洁，避免泛油显得更宽"] : ["注意鼻部清洁控油即可"]),
     },
     {
-      icon: "唇", name: "嘴唇", tags: [c.lip, c.lipBalance, c.mouthWidth],
+      icon: "唇", name: "嘴唇", tags: [c.disp.lip, c.lipBalance, c.disp.mouthWidth],
       data: `上唇 : 下唇 = 1 : ${r2(m.lips.lipRatio)}（理想 1 : 1.6）｜嘴宽 = ${r2(m.lips.mouthToNose)} 倍鼻宽`,
       good: [c.lipBalance === "上下唇比例协调" ? "上下唇比例协调，唇形自然好看" : c.lip === "丰润唇" ? "唇部饱满，有天然的亲和力" : "唇形清晰，显得干净利落"],
       tips: F ? lipTipsF(c) : ["干燥季节用无色润唇膏，避免起皮", c.lip === "薄唇" ? "表情放松、多微笑，嘴唇会更显饱满" : "保持唇色自然健康即可"],
     },
     {
-      icon: "颏", name: "下巴", tags: [c.chin],
+      icon: "颏", name: "下巴", tags: [c.disp.chin],
       data: `鼻底-唇缝 : 唇缝-下巴 = 1 : ${r2(m.thirds.lipChin)}（理想 1 : 2）`,
       good: [c.chin === "下巴比例标准" ? "下巴长度标准，侧脸线条干净" : c.chin === "下巴偏短" ? "下巴偏短，显年轻、显脸小" : "下巴偏长，显得成熟稳重、有气质"],
       tips: c.chin === "下巴偏短" ? (F ? ["下巴中央点高光，视觉拉长", "发型可选有顶部蓬松度的款式"] : ["留短胡茬能拉长下巴视觉", "选 V 领比圆领更显下巴"])
@@ -358,5 +390,5 @@ export const __styleNames = (user) => STYLE[user.gender].map((row) => row.map((s
 export function headline(sc, style, c) {
   const best = sc.top[0].key;
   const map = { thirds: "三庭比例标准", fiveEye: "五眼布局标准", sym: "左右对称度高", lowerFace: "下半脸比例利落", mouthNose: "唇鼻接近黄金比例", nose: "鼻眼协调" };
-  return `${map[best]}的${c.shape}，属于「${style.n}」`;
+  return `${map[best]}的${c.disp.shape}，属于「${style.n}」`;
 }

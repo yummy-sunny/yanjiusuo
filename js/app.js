@@ -1,6 +1,7 @@
 import { FaceLandmarker, FilesetResolver } from "../lib/vision_bundle.mjs";
-import { measure } from "./analyze.js";
-import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js";
+import { measure } from "./analyze.js?v=5";
+import { starMatch, regionScores } from "./fun.js?v=5";
+import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=5";
 
 // 引流位：上架前改成你自己的店铺 / 服务信息
 const PROMO = {
@@ -239,7 +240,7 @@ function build(m) {
   const style = styleOf(c, user);
   const sc = scores(m);
   const season = SEASON[c.season];
-  return { m, c, style, sc, season, feats: features(m, c, user), shape: shapeInfo(c, user), skin: skinInfo(m, c, user), mk: makeup(m, c, user, season), age: ageTips(c, user), head: headline(sc, style, c) };
+  return { m, c, style, sc, season, stars: starMatch(c, user, m), regions: regionScores(m, c, user), feats: features(m, c, user), shape: shapeInfo(c, user), skin: skinInfo(m, c, user), mk: makeup(m, c, user, season), age: ageTips(c, user), head: headline(sc, style, c) };
 }
 
 // ---------- 渲染报告 ----------
@@ -270,6 +271,29 @@ function render(R) {
     ${sc.top.map((it, i) => `<div class="strength"><b>${i + 1}</b><p>${STRENGTH_TEXT(it.key, m)}</p></div>`).join("")}
   </div>
 
+  <div class="sec fun">
+    <h2><i>星</i>你的明星脸</h2>
+    ${R.stars.map((s, i) => `
+      <div class="star${i === 0 ? " first" : ""}">
+        <div class="star-top"><b>${s.name}</b><span class="pct">${s.pct}%</span></div>
+        <div class="track"><div class="fill" style="width:${s.pct}%"></div></div>
+        <small>像在：${s.why.join(" · ")}<br>${s.desc}</small>
+      </div>`).join("")}
+    <div class="data">按脸型、眼型、五官量感、线条、唇形、眉形 6 项特征类型匹配，是"五官类型像"，不是"长得一模一样"，仅供娱乐</div>
+  </div>
+
+  <div class="sec fun">
+    <h2><i>地</i>放在不同地方的审美里</h2>
+    <div class="regions">${R.regions.map((r) => `
+      <div class="region${r.best ? " best" : ""}">
+        ${r.best ? `<em>最吃香</em>` : ""}
+        <small>${r.name}</small>
+        <b>${r.score}</b>
+        <p>${r.plus.join("<br>")}</p>
+      </div>`).join("")}</div>
+    <div class="data">${R.regions.map((r) => `${r.name}：${r.desc}`).join("<br>")}<br>分数由你的实测比例对照各地主流审美偏好计算，娱乐参考</div>
+  </div>
+
   <div class="sec">
     <h2><i>测</i>测量数据</h2>
     <canvas id="measureCanvas"></canvas>
@@ -289,13 +313,11 @@ function render(R) {
     <h3>你的位置：${vol[c.volume]}量感 × ${lin[c.line]}线条</h3>
     <div class="grid9">${grid}</div>
     <div class="data">量感 = 五官大小与面部的比例（指数 ${c.sizeIndex.toFixed(2)}）；曲直 = 脸型、眼型、眉形的线条倾向（${c.curveIndex > 0 ? "偏曲" : c.curveIndex < 0 ? "偏直" : "居中"}）</div>
-    <h3>同风格参考</h3>
-    <p>${style.ref.join("、")}<br><small style="color:var(--muted)">（指整体风格同类，不代表长相相似）</small></p>
   </div>
 
   <div class="sec">
     <h2><i>骨</i>脸型与骨相</h2>
-    ${tags([c.shape, c.chin])}
+    ${tags([c.disp.shape, c.disp.chin])}
     <p>${R.shape.good}</p>
     <div class="kv" style="margin-top:10px">
       <div><small>长宽比</small><b>${m.face.LW.toFixed(2)}</b></div>
@@ -371,7 +393,7 @@ function render(R) {
   $("#againBtn").onclick = () => show("home");
 }
 
-import * as C from "./content.js";
+import * as C from "./content.js?v=5";
 function STRENGTH_TEXT(key, m) { return C.__strength(key, m); }
 function IMPROVE_TEXT(key, m, F) { return C.__improve(key, m, F); }
 
@@ -458,19 +480,25 @@ function makePoster(R, avatarSrc) {
     ctx.fillStyle = "#fff"; ctx.fillText(R.style.n, W / 2, 630);
 
     // 三大优势
-    ctx.textAlign = "left"; ctx.fillStyle = "#2b2230"; ctx.font = "bold 36px sans-serif"; ctx.fillText("我的三大优势", 60, 730);
+    ctx.textAlign = "left"; ctx.fillStyle = "#2b2230"; ctx.font = "bold 36px sans-serif"; ctx.fillText("我的三大优势", 60, 715);
     ctx.font = "30px sans-serif";
     R.sc.top.forEach((it, i) => {
-      ctx.fillStyle = "#c8566b"; ctx.beginPath(); ctx.arc(78, 790 + i * 64, 18, 0, 7); ctx.fill();
-      ctx.fillStyle = "#fff"; ctx.font = "bold 22px sans-serif"; ctx.fillText(i + 1, 71, 798 + i * 64);
-      ctx.fillStyle = "#2b2230"; ctx.font = "30px sans-serif"; ctx.fillText(`${it.name}  ${it.score}分`, 112, 800 + i * 64);
+      ctx.fillStyle = "#c8566b"; ctx.beginPath(); ctx.arc(78, 762 + i * 56, 18, 0, 7); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 22px sans-serif"; ctx.fillText(i + 1, 71, 770 + i * 56);
+      ctx.fillStyle = "#2b2230"; ctx.font = "30px sans-serif"; ctx.fillText(`${it.name}  ${it.score}分`, 112, 772 + i * 56);
     });
+    // 好玩模块一句话
+    const best = R.regions.find((r) => r.best);
+    ctx.fillStyle = "#f6e3e6"; roundRect(ctx, 40, 912, W - 80, 64, 32); ctx.fill();
+    ctx.fillStyle = "#c8566b"; ctx.font = "bold 28px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(`明星脸：${R.stars[0].name} ${R.stars[0].pct}%  ·  最吃香：${best.name} ${best.score}分`, W / 2, 954);
+    ctx.textAlign = "left";
     // 色卡
-    ctx.font = "bold 36px sans-serif"; ctx.fillText(`我的色彩：${R.season.name}`, 60, 1020);
+    ctx.fillStyle = "#2b2230"; ctx.font = "bold 36px sans-serif"; ctx.fillText(`我的色彩：${R.season.name}`, 60, 1036);
     R.season.good.forEach(([n, h], i) => {
-      ctx.fillStyle = h; roundRect(ctx, 60 + i * 128, 1045, 108, 80, 16); ctx.fill();
+      ctx.fillStyle = h; roundRect(ctx, 60 + i * 128, 1056, 108, 76, 16); ctx.fill();
       ctx.strokeStyle = "#eee4dc"; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = "#8a7f88"; ctx.font = "22px sans-serif"; ctx.textAlign = "center"; ctx.fillText(n, 114 + i * 128, 1155); ctx.textAlign = "left";
+      ctx.fillStyle = "#8a7f88"; ctx.font = "22px sans-serif"; ctx.textAlign = "center"; ctx.fillText(n, 114 + i * 128, 1162); ctx.textAlign = "left";
     });
     // 引流
     ctx.fillStyle = "#2b2230"; ctx.fillRect(0, 1200, W, 134);
