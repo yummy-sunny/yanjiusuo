@@ -69,26 +69,91 @@ function downscale(img, max) {
   return c;
 }
 
+// ---------- 模型加载（打开页面就在后台开始，用户选照片时基本已下载完） ----------
+const LOCAL = new URL("../lib/", import.meta.url).href;
+// 识别引擎优先走国内 npm 镜像（官方 @mediapipe/tasks-vision 同版本，实测快 10 倍以上），失败再用本站文件
+const MIRROR = "https://registry.npmmirror.com/@mediapipe/tasks-vision/0.10.14/files/";
+const modelState = { pct: 0, ready: false, error: null };
+
+function setModelStatus() {
+  const el = $("#modelStatus");
+  if (!el) return;
+  if (modelState.error) el.textContent = "识别模型加载失败，点「开始诊断」会自动重试";
+  else if (modelState.ready) el.innerHTML = "✓ 识别模型已就绪，诊断只需几秒";
+  else el.textContent = `识别模型准备中 ${modelState.pct}%（只有第一次需要）`;
+  const s = document.querySelector("#steps li");
+  if (s) s.textContent = modelState.ready ? "加载面部识别模型" : `加载面部识别模型 ${modelState.pct}%`;
+}
+
+async function fetchWithProgress(url, onPct) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url.split("/").pop()}（${r.status}）`);
+  const total = +r.headers.get("content-length") || 3758596;
+  if (!r.body || !r.body.getReader) return new Uint8Array(await r.arrayBuffer());
+  const reader = r.body.getReader(), chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    onPct(Math.min(99, Math.round((got / total) * 100)));
+  }
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out;
+}
+
+async function filesetFrom(base) {
+  const simd = await FilesetResolver.isSimdSupported();
+  const name = simd ? "vision_wasm_internal" : "vision_wasm_nosimd_internal";
+  return { wasmLoaderPath: `${base}wasm/${name}.js`, wasmBinaryPath: `${base}wasm/${name}.wasm` };
+}
+
+async function create(fileset, modelBuf) {
+  return FaceLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetBuffer: modelBuf, delegate: "CPU" },
+    runningMode: "IMAGE",
+    numFaces: 2,
+  });
+}
+
+async function loadModel() {
+  modelState.error = null; modelState.pct = 0; setModelStatus();
+  const modelBuf = await fetchWithProgress(LOCAL + "face_landmarker.task", (p) => { modelState.pct = p; setModelStatus(); });
+  let lmk;
+  try {
+    lmk = await create(await filesetFrom(MIRROR), modelBuf);
+  } catch (e) {
+    console.warn("镜像加载失败，改用本站文件", e);
+    lmk = await create(await filesetFrom(LOCAL), modelBuf);
+  }
+  // 热身：第一次识别要初始化好几秒，趁用户还在选照片时先空跑一次
+  const warm = document.createElement("canvas");
+  warm.width = warm.height = 256;
+  const wctx = warm.getContext("2d");
+  wctx.fillStyle = "#d8b49c"; wctx.fillRect(0, 0, 256, 256);
+  wctx.fillStyle = "#3a2a22"; wctx.beginPath(); wctx.ellipse(95, 110, 14, 7, 0, 0, 7); wctx.ellipse(161, 110, 14, 7, 0, 0, 7); wctx.fill();
+  wctx.fillStyle = "#a0524a"; wctx.fillRect(105, 180, 46, 10);
+  try { lmk.detect(warm); } catch (e) { console.warn("热身失败（不影响使用）", e); }
+  modelState.ready = true; modelState.pct = 100; setModelStatus();
+  window.__modelReadyMs = Math.round(performance.now()); // 调试用：页面打开到模型就绪的毫秒数
+  return lmk;
+}
+
+let modelPromise = loadModel().catch((e) => { modelState.error = e; setModelStatus(); throw e; });
+modelPromise.catch(() => {}); // 先不报错，等用户点开始时再处理
+
 async function getLandmarker() {
   if (landmarker) return landmarker;
-  const base = new URL("../lib/", import.meta.url).href;
-  // 先逐个确认模型文件都在，缺哪个直接说出来（否则浏览器只会报一个看不懂的 [object Event]）
-  const need = ["wasm/vision_wasm_internal.js", "wasm/vision_wasm_internal.wasm", "wasm/vision_wasm_nosimd_internal.js", "wasm/vision_wasm_nosimd_internal.wasm", "face_landmarker.task"];
-  const missing = [];
-  await Promise.all(need.map(async (f) => {
-    try { const r = await fetch(base + f, { method: "HEAD", cache: "no-store" }); if (!r.ok) missing.push(`${f}（${r.status}）`); }
-    catch { missing.push(`${f}（网络错误）`); }
-  }));
-  if (missing.length) throw new Error(`面部识别模型文件加载失败，缺少：<br>lib/${missing.join("<br>lib/")}<br>请检查上传时 lib 文件夹是否完整。`);
   try {
-    const fileset = await FilesetResolver.forVisionTasks(base + "wasm");
-    landmarker = await FaceLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: base + "face_landmarker.task", delegate: "CPU" },
-      runningMode: "IMAGE",
-      numFaces: 2,
-    });
-  } catch (e) {
-    throw new Error(`面部识别模型启动失败（${e && e.message ? e.message : e && e.type ? "资源加载错误：" + (e.target && (e.target.src || e.target.href) || e.type) : e}）。请用最新版 Chrome 或 Edge 浏览器重试。`);
+    landmarker = await modelPromise;
+  } catch {
+    modelPromise = loadModel(); // 自动重试一次
+    try { landmarker = await modelPromise; }
+    catch (e) {
+      throw new Error(`面部识别模型加载失败（${e && e.message ? e.message : e && e.type ? "资源加载错误：" + ((e.target && (e.target.src || e.target.href)) || e.type) : e}）。<br>请检查网络后刷新重试，或换用最新版 Chrome / Edge 浏览器。`);
+    }
   }
   return landmarker;
 }
@@ -107,16 +172,16 @@ async function run() {
     const faces = res.faceLandmarks || [];
     if (faces.length === 0) throw new Error("没有识别到人脸，请换一张清晰的正脸照");
     if (faces.length > 1) throw new Error("照片里有多张脸，请上传单人照");
-    await sleep(400); steps[1].classList.add("done");
+    await sleep(250); steps[1].classList.add("done");
 
     const m = measure(faces[0], canvasImg);
     if (m.quality.issues.length) throw new Error(m.quality.issues.join("<br>"));
-    await sleep(400); steps[2].classList.add("done");
+    await sleep(250); steps[2].classList.add("done");
     if (m.skin && (m.skin.L < 25 || m.skin.L > 93)) m.lightWarn = true;
-    await sleep(400); steps[3].classList.add("done");
+    await sleep(250); steps[3].classList.add("done");
 
     const report = build(m);
-    await sleep(400); steps[4].classList.add("done");
+    await sleep(250); steps[4].classList.add("done");
     window.__report = report; // 方便调试
     render(report);
     show("report");
