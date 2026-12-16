@@ -80,9 +80,9 @@ function setModelStatus() {
   if (!el) return;
   if (modelState.error) el.textContent = "识别模型加载失败，点「开始诊断」会自动重试";
   else if (modelState.ready) el.innerHTML = "✓ 识别模型已就绪，诊断只需几秒";
-  else el.textContent = `识别模型准备中 ${modelState.pct}%（只有第一次需要）`;
+  else el.textContent = modelState.pct == null ? "识别模型准备中…（只有第一次需要）" : `识别模型准备中 ${modelState.pct}%（只有第一次需要）`;
   const s = document.querySelector("#steps li");
-  if (s) s.textContent = modelState.ready ? "加载面部识别模型" : `加载面部识别模型 ${modelState.pct}%`;
+  if (s) s.textContent = modelState.ready || modelState.pct == null ? "加载面部识别模型" : `加载面部识别模型 ${modelState.pct}%`;
 }
 
 async function fetchWithProgress(url, onPct) {
@@ -118,27 +118,66 @@ async function create(fileset, modelBuf) {
   });
 }
 
-async function loadModel() {
-  modelState.error = null; modelState.pct = 0; setModelStatus();
+// 首选：Google 官方 @mediapipe/face_mesh（整包都在国内 npm 镜像上，6MB 约 1 秒下完）
+// 关键点编号与新版完全一致（468 点 + 虹膜 10 点），测量代码无需改动
+const FACEMESH = "https://registry.npmmirror.com/@mediapipe/face_mesh/0.4.1633559619/files/";
+
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = src; s.crossOrigin = "anonymous";
+    s.onload = res; s.onerror = () => rej(new Error("脚本加载失败：" + src.split("/").pop()));
+    document.head.appendChild(s);
+  });
+}
+const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+
+async function loadFaceMesh() {
+  if (!window.FaceMesh) await loadScript(FACEMESH + "face_mesh.js");
+  const fm = new window.FaceMesh({ locateFile: (f) => FACEMESH + f });
+  fm.setOptions({ maxNumFaces: 2, refineLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5, selfieMode: false });
+  let pending = null;
+  fm.onResults((r) => { if (pending) { const p = pending; pending = null; p(r.multiFaceLandmarks || []); } });
+  await fm.initialize();
+  return {
+    source: "face_mesh@npmmirror",
+    detect: (img) => new Promise((res, rej) => {
+      pending = res;
+      fm.reset(); // 每张照片独立识别，不沿用上一张的跟踪结果
+      fm.send({ image: img }).catch(rej);
+    }),
+  };
+}
+
+// 备用：新版 tasks-vision（引擎走镜像，模型走本站，较慢）
+async function loadTasksVision() {
   const modelBuf = await fetchWithProgress(LOCAL + "face_landmarker.task", (p) => { modelState.pct = p; setModelStatus(); });
   let lmk;
+  try { lmk = await create(await filesetFrom(MIRROR), modelBuf); }
+  catch (e) { console.warn("镜像加载失败，改用本站文件", e); lmk = await create(await filesetFrom(LOCAL), modelBuf); }
+  return { source: "tasks-vision", detect: async (img) => lmk.detect(img).faceLandmarks || [] };
+}
+
+async function loadModel() {
+  modelState.error = null; modelState.pct = null; setModelStatus();
+  let det;
   try {
-    lmk = await create(await filesetFrom(MIRROR), modelBuf);
+    det = await withTimeout(loadFaceMesh(), 25000, "国内镜像加载超时");
   } catch (e) {
-    console.warn("镜像加载失败，改用本站文件", e);
-    lmk = await create(await filesetFrom(LOCAL), modelBuf);
+    console.warn("首选模型加载失败，改用备用模型", e);
+    modelState.pct = 0; setModelStatus();
+    det = await loadTasksVision();
   }
   // 热身：第一次识别要初始化好几秒，趁用户还在选照片时先空跑一次
   const warm = document.createElement("canvas");
   warm.width = warm.height = 256;
   const wctx = warm.getContext("2d");
   wctx.fillStyle = "#d8b49c"; wctx.fillRect(0, 0, 256, 256);
-  wctx.fillStyle = "#3a2a22"; wctx.beginPath(); wctx.ellipse(95, 110, 14, 7, 0, 0, 7); wctx.ellipse(161, 110, 14, 7, 0, 0, 7); wctx.fill();
-  wctx.fillStyle = "#a0524a"; wctx.fillRect(105, 180, 46, 10);
-  try { lmk.detect(warm); } catch (e) { console.warn("热身失败（不影响使用）", e); }
+  try { await withTimeout(det.detect(warm), 15000, "热身超时"); } catch (e) { console.warn("热身失败（不影响使用）", e); }
   modelState.ready = true; modelState.pct = 100; setModelStatus();
   window.__modelReadyMs = Math.round(performance.now()); // 调试用：页面打开到模型就绪的毫秒数
-  return lmk;
+  window.__modelSource = det.source;
+  return det;
 }
 
 let modelPromise = loadModel().catch((e) => { modelState.error = e; setModelStatus(); throw e; });
@@ -168,8 +207,9 @@ async function run() {
   try {
     const lmk = await getLandmarker();
     steps[0].classList.add("done");
-    const res = lmk.detect(canvasImg);
-    const faces = res.faceLandmarks || [];
+    const tDet = performance.now();
+    const faces = await withTimeout(lmk.detect(canvasImg), 30000, "识别超时，请换一张照片或刷新重试");
+    window.__detectMs = Math.round(performance.now() - tDet);
     if (faces.length === 0) throw new Error("没有识别到人脸，请换一张清晰的正脸照");
     if (faces.length > 1) throw new Error("照片里有多张脸，请上传单人照");
     await sleep(250); steps[1].classList.add("done");
@@ -321,7 +361,7 @@ function render(R) {
     <button class="btn primary">${PROMO.button}</button>
   </div>
 
-  <p class="foot">评分基于面部比例的几何测量，只反映"比例与标准值的接近程度"，不代表个人魅力和价值。<br>照片只在本机分析，不会上传或保存。</p>
+  <p class="foot">评分基于面部比例的几何测量，只反映"比例与标准值的接近程度"，不代表个人魅力和价值。<br>照片只在本机分析，不会上传或保存。<br><span style="opacity:.6">技术信息：模型就绪 ${((window.__modelReadyMs||0)/1000).toFixed(1)} 秒 · 识别 ${((window.__detectMs||0)/1000).toFixed(1)} 秒 · ${window.__modelSource||""}</span></p>
   `;
 
   drawMeasure($("#measureCanvas"), m);
