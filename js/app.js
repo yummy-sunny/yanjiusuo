@@ -1,7 +1,6 @@
-import { FaceLandmarker, FilesetResolver } from "../lib/vision_bundle.mjs";
-import { measure } from "./analyze.js?v=8";
-import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS } from "./fun.js?v=8";
-import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=8";
+import { measure } from "./analyze.js?v=9";
+import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS } from "./fun.js?v=9";
+import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=9";
 
 // 引流位：上架前改成你自己的店铺 / 服务信息
 const PROMO = {
@@ -65,17 +64,15 @@ function loadImage(src) {
   return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
 }
 function downscale(img, max) {
-  const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height; // 图片和画布都能用
+  const k = Math.min(1, max / Math.max(w, h));
   const c = document.createElement("canvas");
-  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   return c;
 }
 
 // ---------- 模型加载（打开页面就在后台开始，用户选照片时基本已下载完） ----------
-const LOCAL = new URL("../lib/", import.meta.url).href;
-// 识别引擎优先走国内 npm 镜像（官方 @mediapipe/tasks-vision 同版本，实测快 10 倍以上），失败再用本站文件
-const MIRROR = "https://registry.npmmirror.com/@mediapipe/tasks-vision/0.10.14/files/";
 const modelState = { pct: 0, ready: false, error: null };
 
 function setModelStatus() {
@@ -86,39 +83,6 @@ function setModelStatus() {
   else el.textContent = modelState.pct == null ? "识别模型准备中…（只有第一次需要）" : `识别模型准备中 ${modelState.pct}%（只有第一次需要）`;
   const s = document.querySelector("#steps li");
   if (s) s.textContent = modelState.ready || modelState.pct == null ? "加载面部识别模型" : `加载面部识别模型 ${modelState.pct}%`;
-}
-
-async function fetchWithProgress(url, onPct) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url.split("/").pop()}（${r.status}）`);
-  const total = +r.headers.get("content-length") || 3758596;
-  if (!r.body || !r.body.getReader) return new Uint8Array(await r.arrayBuffer());
-  const reader = r.body.getReader(), chunks = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value); got += value.length;
-    onPct(Math.min(99, Math.round((got / total) * 100)));
-  }
-  const out = new Uint8Array(got);
-  let o = 0;
-  for (const c of chunks) { out.set(c, o); o += c.length; }
-  return out;
-}
-
-async function filesetFrom(base) {
-  const simd = await FilesetResolver.isSimdSupported();
-  const name = simd ? "vision_wasm_internal" : "vision_wasm_nosimd_internal";
-  return { wasmLoaderPath: `${base}wasm/${name}.js`, wasmBinaryPath: `${base}wasm/${name}.wasm` };
-}
-
-async function create(fileset, modelBuf) {
-  return FaceLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetBuffer: modelBuf, delegate: "CPU" },
-    runningMode: "IMAGE",
-    numFaces: 2,
-  });
 }
 
 // 首选：Google 官方 @mediapipe/face_mesh（整包都在国内 npm 镜像上，6MB 约 1 秒下完）
@@ -152,13 +116,18 @@ async function loadFaceMesh() {
   };
 }
 
-// 备用：新版 tasks-vision（引擎走镜像，模型走本站，较慢）
+// 备用：新版 tasks-vision，放在隐藏的小页面（backup.html）里运行，避免和 face_mesh 抢全局变量
+// 模型文件放在本站，国内首次下载较慢，只在主引擎失败时才用
 async function loadTasksVision() {
-  const modelBuf = await fetchWithProgress(LOCAL + "face_landmarker.task", (p) => { modelState.pct = p; setModelStatus(); });
-  let lmk;
-  try { lmk = await create(await filesetFrom(MIRROR), modelBuf); }
-  catch (e) { console.warn("镜像加载失败，改用本站文件", e); lmk = await create(await filesetFrom(LOCAL), modelBuf); }
-  return { source: "tasks-vision", detect: async (img) => lmk.detect(img).faceLandmarks || [] };
+  const frame = document.createElement("iframe");
+  frame.src = new URL("../backup.html?v=9", import.meta.url).href;
+  frame.style.display = "none";
+  document.body.appendChild(frame);
+  const cw = frame.contentWindow;
+  for (let i = 0; i < 200 && !(cw.ready && cw.init); i++) await sleep(100);
+  if (!cw.init) throw new Error("备用引擎页面加载失败");
+  await cw.init((p) => { modelState.pct = p; setModelStatus(); });
+  return { source: "tasks-vision", detect: async (img) => cw.detect(img) };
 }
 
 async function loadModel() {
@@ -200,6 +169,69 @@ async function getLandmarker() {
   return landmarker;
 }
 
+// ---------- 识别不到时自动换方式重试 ----------
+// 有些手机浏览器（强制深色模式、老内核）主模型会"看不到脸"，依次尝试：加边 → 缩小 → 备用引擎
+function padCanvas(src, k) {
+  const c = document.createElement("canvas");
+  const px = Math.round(src.width * k), py = Math.round(src.height * k);
+  c.width = src.width + px * 2; c.height = src.height + py * 2;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#e9e4df"; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(src, px, py);
+  return c;
+}
+let backupPromise = null;
+function getBackup() {
+  if (!backupPromise) backupPromise = loadTasksVision().catch((e) => { backupPromise = null; throw e; });
+  return backupPromise;
+}
+window.__tries = [];
+async function detectRobust(img, onRetry) {
+  const lmk = await getLandmarker();
+  const tries = [["原图", lmk, () => img], ["加边", lmk, () => padCanvas(img, 0.3)], ["缩小", lmk, () => downscale(img, 640)]];
+  const log = [];
+  window.__tries = log;
+  // 关键点是按识别用的那张图归一化的，换算回原图坐标，后面的测量和画图都用原图
+  const toOrig = (faces, im) => {
+    if (im.width === img.width && im.height === img.height) return faces;
+    const sx = im.width / img.width, sy = im.height / img.height;
+    if (Math.abs(sx - sy) < 0.01 && im.width < img.width) return faces; // 只是等比缩小，归一化坐标不变
+    const px = (im.width - img.width) / 2, py = (im.height - img.height) / 2; // 加边
+    return faces.map((f) => f.map((p) => ({ x: (p.x * im.width - px) / img.width, y: (p.y * im.height - py) / img.height, z: p.z })));
+  };
+  const attempt = async (name, det, mk) => {
+    const im = mk();
+    try {
+      let faces = await withTimeout(det.detect(im), 30000, "识别超时");
+      if (window.__forceMiss && window.__forceMiss.includes(name)) faces = []; // 测试用：模拟某一步识别不到
+      log.push(`${name}:${faces.length}`);
+      return faces.length ? { faces: toOrig(faces, im), img } : null;
+    } catch (e) { log.push(`${name}:出错`); console.warn(name, e); return null; }
+  };
+  for (const [name, det, mk] of tries) {
+    const r = await attempt(name, det, mk);
+    if (r) return r;
+    if (name === "原图" && onRetry) onRetry("换个方式再识别一次…");
+  }
+  if (lmk.source !== "tasks-vision") {
+    if (onRetry) onRetry("正在启用备用识别引擎（第一次约需 30–60 秒）…");
+    try {
+      const bk = await getBackup();
+      for (const [name, mk] of [["备用原图", () => img], ["备用加边", () => padCanvas(img, 0.3)]]) {
+        const r = await attempt(name, bk, mk);
+        if (r) return r;
+      }
+    } catch (e) { log.push("备用引擎加载失败"); console.warn(e); }
+  }
+  return { faces: [], img };
+}
+function techInfo(img) {
+  let gl = "无";
+  try { const c = document.createElement("canvas"); gl = c.getContext("webgl2") ? "WebGL2" : c.getContext("webgl") ? "WebGL1" : "无"; } catch {}
+  return `技术信息：${window.__modelSource || "?"} · ${img.width}×${img.height} · ${gl} · ${window.__tries.join(" ")}`;
+}
+const NO_FACE = (img, who = "") => `没有在${who}照片里识别到人脸，请换一张清晰的正脸照。<br><small style="opacity:.75">如果照片很清楚还是不行，请换用手机自带浏览器或微信打开再试。<br>${techInfo(img)}</small>`;
+
 // ---------- 主流程 ----------
 async function run() {
   if (!canvasImg) return;
@@ -208,12 +240,16 @@ async function run() {
   steps.forEach((s) => s.classList.remove("done"));
   show("loading");
   try {
-    const lmk = await getLandmarker();
+    await getLandmarker();
     steps[0].classList.add("done");
     const tDet = performance.now();
-    const faces = await withTimeout(lmk.detect(canvasImg), 30000, "识别超时，请换一张照片或刷新重试");
+    const step2 = steps[1].textContent;
+    const got = await detectRobust(canvasImg, (msg) => { steps[1].textContent = msg; });
+    steps[1].textContent = step2;
     window.__detectMs = Math.round(performance.now() - tDet);
-    if (faces.length === 0) throw new Error("没有识别到人脸，请换一张清晰的正脸照");
+    const faces = got.faces;
+    if (faces.length === 0) throw new Error(NO_FACE(canvasImg));
+    canvasImg = got.img; // 如果是加边/缩小后识别成功，后面的测量和画图都用这张
     if (faces.length > 1) throw new Error("照片里有多张脸，请上传单人照");
     await sleep(250); steps[1].classList.add("done");
 
@@ -486,10 +522,10 @@ function setupPair(R, avatar) {
     try {
       let img;
       try { img = await loadImage(URL.createObjectURL(f)); } catch { throw new Error("这张图片打不开，请换一张 JPG 或 PNG 格式的照片"); }
-      const cimg = downscale(img, 1280);
-      const lmk = await getLandmarker();
-      const faces = await withTimeout(lmk.detect(cimg), 30000, "识别超时，请换一张照片重试");
-      if (faces.length === 0) throw new Error("没有在 TA 的照片里识别到人脸，请换一张清晰的正脸照");
+      const cimg0 = downscale(img, 1280);
+      const got = await detectRobust(cimg0, (msg) => { $("#pairOut").innerHTML = `<p class="pair-wait">${msg}</p>`; });
+      const faces = got.faces, cimg = got.img;
+      if (faces.length === 0) throw new Error(NO_FACE(cimg0, " TA 的"));
       if (faces.length > 1) throw new Error("TA 的照片里有多张脸，请上传单人照");
       const m2 = measure(faces[0], cimg);
       if (m2.quality.issues.length) throw new Error(m2.quality.issues.join("<br>"));
@@ -524,7 +560,7 @@ function showPair(R, avatar, other, rel) {
   $("#pairPosterBtn").onclick = () => makePairPoster(P, avatar, av2, R.style.n, style2.n);
 }
 
-import * as C from "./content.js?v=8";
+import * as C from "./content.js?v=9";
 function STRENGTH_TEXT(key, m) { return C.__strength(key, m); }
 function IMPROVE_TEXT(key, m, F, T) { return C.__improve(key, m, F, T); }
 
