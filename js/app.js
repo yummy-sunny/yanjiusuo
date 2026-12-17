@@ -1,6 +1,6 @@
-import { measure, LIP_OUTER, LIP_INNER } from "./analyze.js?v=11";
-import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS, pastLife, ageLook, TRY } from "./fun.js?v=11";
-import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=11";
+import { measure, LIP_OUTER, LIP_INNER } from "./analyze.js?v=12";
+import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS, pastLife, ageLook, TRY } from "./fun.js?v=12";
+import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=12";
 
 // 引流位：上架前改成你自己的店铺 / 服务信息
 const PROMO = {
@@ -128,7 +128,7 @@ async function loadFaceMesh() {
 // 模型文件放在本站，国内首次下载较慢，只在主引擎失败时才用
 async function loadTasksVision() {
   const frame = document.createElement("iframe");
-  frame.src = new URL("../backup.html?v=11", import.meta.url).href;
+  frame.src = new URL("../backup.html?v=12", import.meta.url).href;
   frame.style.display = "none";
   document.body.appendChild(frame);
   const cw = frame.contentWindow;
@@ -655,7 +655,7 @@ function showPair(R, avatar, other, rel) {
   $("#pairPosterBtn").onclick = () => makePairPoster(P, avatar, av2, R.style.n, style2.n);
 }
 
-import * as C from "./content.js?v=11";
+import * as C from "./content.js?v=12";
 function STRENGTH_TEXT(key, m) { return C.__strength(key, m); }
 function IMPROVE_TEXT(key, m, F, T) { return C.__improve(key, m, F, T); }
 
@@ -764,8 +764,7 @@ function makePoster(R, avatarSrc) {
     });
     // 引流
     ctx.fillStyle = popGrad(ctx, W, 134, 1200); ctx.fillRect(0, 1200, W, 134);
-    ctx.fillStyle = "#fff"; ctx.font = "bold 34px sans-serif"; ctx.fillText(PROMO.posterLine, 60, 1262);
-    ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.font = "24px sans-serif"; ctx.fillText("真实测量三庭五眼 · 照片不上传", 60, 1302);
+    posterFooter(ctx, W, "真实测量三庭五眼 · 照片不上传");
 
     // 稀有度徽章（头像右上角）
     const tierColor = { R: "#8a7f88", SR: "#4a7bd0", SSR: "#d79a2b", UR: "#8e3fa8" }[R.rare.tier];
@@ -827,9 +826,23 @@ async function makePairPoster(P, avA, avB, styleA, styleB) {
     });
   }
   ctx.fillStyle = popGrad(ctx, W, 134, 1200); ctx.fillRect(0, 1200, W, 134);
-  ctx.fillStyle = "#fff"; ctx.font = "bold 34px sans-serif"; ctx.fillText(PROMO.posterLine, 60, 1262);
-  ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.font = "24px sans-serif"; ctx.fillText("和你的TA测测有多像 · 照片不上传", 60, 1302);
+  posterFooter(ctx, W, "和你的TA测测有多像 · 照片不上传");
   showPosterImage(cv.toDataURL("image/jpeg", 0.92), "颜究所合拍.jpg");
+}
+// 海报底部：两行文字居中，主标题两侧加细线
+function posterFooter(ctx, W, sub) {
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fff"; ctx.font = "bold 36px sans-serif";
+  ctx.fillText(PROMO.posterLine, W / 2, 1258);
+  const half = ctx.measureText(PROMO.posterLine).width / 2;
+  ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 2;
+  for (const dir of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(W / 2 + dir * (half + 22), 1246); ctx.lineTo(W / 2 + dir * (half + 72), 1246); ctx.stroke();
+  }
+  ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.font = "24px sans-serif";
+  ctx.fillText(sub, W / 2, 1302);
+  ctx.restore();
 }
 function popGrad(ctx, w, h, y0 = 0) {
   const g = ctx.createLinearGradient(0, y0, w, y0 + h);
