@@ -1,7 +1,7 @@
 import { FaceLandmarker, FilesetResolver } from "../lib/vision_bundle.mjs";
-import { measure } from "./analyze.js?v=5";
-import { starMatch, regionScores } from "./fun.js?v=5";
-import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=5";
+import { measure } from "./analyze.js?v=6";
+import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS } from "./fun.js?v=6";
+import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=6";
 
 // 引流位：上架前改成你自己的店铺 / 服务信息
 const PROMO = {
@@ -240,7 +240,8 @@ function build(m) {
   const style = styleOf(c, user);
   const sc = scores(m);
   const season = SEASON[c.season];
-  return { m, c, style, sc, season, stars: starMatch(c, user, m), regions: regionScores(m, c, user), feats: features(m, c, user), shape: shapeInfo(c, user), skin: skinInfo(m, c, user), mk: makeup(m, c, user, season), age: ageTips(c, user), head: headline(sc, style, c) };
+  const pcts = percentiles(sc);
+  return { m, c, style, sc, season, pcts, rare: rarity(c, pcts), stars: starMatch(c, user, m), regions: regionScores(m, c, user), feats: features(m, c, user), shape: shapeInfo(c, user), skin: skinInfo(m, c, user), mk: makeup(m, c, user, season), age: ageTips(c, user), head: headline(sc, style, c) };
 }
 
 // ---------- 渲染报告 ----------
@@ -272,6 +273,17 @@ function render(R) {
   </div>
 
   <div class="sec fun">
+    <h2><i>雷</i>五官雷达 · 稀有度</h2>
+    <div class="rare rare-${R.rare.tier}">
+      <div class="rare-tier">${R.rare.tier}</div>
+      <div><b>${R.rare.label}</b><small>这种五官组合约每 ${R.rare.n} 人里有 1 个</small></div>
+    </div>
+    <p>${R.rare.desc}。${R.rare.rareLine}；${R.rare.topLine}。</p>
+    <canvas id="radarCanvas"></canvas>
+    <div class="data">雷达图每个角 = 这项比例超过约多少比例的人（越靠外越好）。按人群常见比例粗略估算，不是真实用户排名，娱乐参考</div>
+  </div>
+
+  <div class="sec fun">
     <h2><i>星</i>你的明星脸</h2>
     ${R.stars.map((s, i) => `
       <div class="star${i === 0 ? " first" : ""}">
@@ -292,6 +304,16 @@ function render(R) {
         <p>${r.plus.join("<br>")}</p>
       </div>`).join("")}</div>
     <div class="data">${R.regions.map((r) => `${r.name}：${r.desc}`).join("<br>")}<br>分数由你的实测比例对照各地主流审美偏好计算，娱乐参考</div>
+  </div>
+
+  <div class="sec fun" id="pairSec">
+    <h2><i>合</i>和闺蜜 / 对象比一比</h2>
+    <p>再传一张 TA 的正脸照，看看你们的五官有多像、哪里最互补。</p>
+    <div class="seg pair-rel">${Object.entries(RELATIONS).map(([k, r], i) => `<button data-v="${k}" class="${i === (F ? 0 : 2) ? "on" : ""}">${r.label}</button>`).join("")}</div>
+    <label class="btn ghost pair-up">上传 TA 的照片<input type="file" accept="image/*" id="file2" hidden /></label>
+    <div id="pairErr" class="err" hidden></div>
+    <div id="pairOut"></div>
+    <div class="data">TA 的照片同样只在本机分析，不上传、不保存</div>
   </div>
 
   <div class="sec">
@@ -389,11 +411,100 @@ function render(R) {
   `;
 
   drawMeasure($("#measureCanvas"), m);
+  drawRadar($("#radarCanvas"), R.pcts);
   $("#posterBtn").onclick = () => makePoster(R, avatar);
   $("#againBtn").onclick = () => show("home");
+  setupPair(R, avatar);
 }
 
-import * as C from "./content.js?v=5";
+// ---------- 雷达图 ----------
+function drawRadar(cv, pcts) {
+  const S = 600, cx = S / 2, cy = S / 2 + 6, rMax = 190;
+  cv.width = cv.height = S;
+  const ctx = cv.getContext("2d");
+  const n = pcts.length;
+  const at = (i, r) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
+  ctx.lineWidth = 2;
+  [0.25, 0.5, 0.75, 1].forEach((k) => {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) { const [x, y] = at(i, rMax * k); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.closePath(); ctx.strokeStyle = "#eee4dc"; ctx.stroke();
+  });
+  for (let i = 0; i < n; i++) { const [x, y] = at(i, rMax); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.strokeStyle = "#eee4dc"; ctx.stroke(); }
+  ctx.beginPath();
+  pcts.forEach((p, i) => { const [x, y] = at(i, rMax * Math.max(0.08, p.pct / 100)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.closePath(); ctx.fillStyle = "rgba(200,86,107,.28)"; ctx.fill(); ctx.strokeStyle = "#c8566b"; ctx.lineWidth = 4; ctx.stroke();
+  pcts.forEach((p, i) => {
+    const [x, y] = at(i, rMax * Math.max(0.08, p.pct / 100));
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = "#c8566b"; ctx.fill();
+    const [lx, ly] = at(i, rMax + 58);
+    ctx.textAlign = "center"; ctx.fillStyle = "#2b2230"; ctx.font = "bold 28px sans-serif"; ctx.fillText(p.name, lx, ly - 4);
+    ctx.fillStyle = "#c8566b"; ctx.font = "bold 24px sans-serif"; ctx.fillText(`超 ${p.pct}%`, lx, ly + 26);
+  });
+}
+
+// ---------- 闺蜜 / 情侣合拍 ----------
+function setupPair(R, avatar) {
+  let rel = user.gender === "f" ? "bestie" : "bro";
+  let last = null; // 上一次 TA 的测量，切换关系时直接重算
+  const seg = $("#pairSec .pair-rel");
+  seg.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    seg.querySelectorAll("button").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    rel = b.dataset.v;
+    if (last) showPair(R, avatar, last, rel);
+  });
+  const err = (msg) => { const el = $("#pairErr"); el.innerHTML = msg; el.hidden = !msg; };
+  $("#file2").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    err("");
+    $("#pairOut").innerHTML = `<p class="pair-wait">正在分析 TA 的五官…</p>`;
+    try {
+      let img;
+      try { img = await loadImage(URL.createObjectURL(f)); } catch { throw new Error("这张图片打不开，请换一张 JPG 或 PNG 格式的照片"); }
+      const cimg = downscale(img, 1280);
+      const lmk = await getLandmarker();
+      const faces = await withTimeout(lmk.detect(cimg), 30000, "识别超时，请换一张照片重试");
+      if (faces.length === 0) throw new Error("没有在 TA 的照片里识别到人脸，请换一张清晰的正脸照");
+      if (faces.length > 1) throw new Error("TA 的照片里有多张脸，请上传单人照");
+      const m2 = measure(faces[0], cimg);
+      if (m2.quality.issues.length) throw new Error(m2.quality.issues.join("<br>"));
+      last = { m: m2, img: cimg };
+      showPair(R, avatar, last, rel);
+      $("#pairSec .pair-up").firstChild.textContent = "换一张 TA 的照片";
+    } catch (ex) {
+      console.error(ex);
+      $("#pairOut").innerHTML = "";
+      err(ex && ex.message ? ex.message : "出错了，请换一张照片重试");
+    }
+  });
+}
+
+function showPair(R, avatar, other, rel) {
+  const g2 = RELATIONS[rel].gender(user.gender);
+  const u2 = { gender: g2, age: user.age };
+  const c2 = classify(other.m, u2);
+  const style2 = styleOf(c2, u2);
+  const P = pairCompare({ m: R.m, c: R.c }, { m: other.m, c: c2 }, rel);
+  const av2 = cropFace(other.m, 240, other.img).toDataURL("image/jpeg", 0.9);
+  $("#pairOut").innerHTML = `
+    <div class="pair-card">
+      <div class="pair-faces"><img src="${avatar}" alt="" /><span>${P.pct}%</span><img src="${av2}" alt="" /></div>
+      <div class="pair-title">${P.title}</div>
+      <div class="pair-styles"><span>你：${R.style.n}</span><span>TA：${style2.n}</span></div>
+    </div>
+    <h3>最像的地方</h3>${li(P.similar)}
+    ${P.diffs.length ? `<h3>最互补的地方</h3>${li(P.diffs)}<p class="pair-note">差异不是坏事，站在一起反而更有层次感</p>` : `<h3>最互补的地方</h3><p>你们五官差异很小，几乎找不到明显的互补点</p>`}
+    <button class="btn primary" id="pairPosterBtn">生成合拍海报</button>
+    <div class="data">相似度按 12 项五官比例 + 5 项五官类型计算，娱乐参考</div>`;
+  $("#pairPosterBtn").onclick = () => makePairPoster(P, avatar, av2, R.style.n, style2.n);
+}
+
+import * as C from "./content.js?v=6";
 function STRENGTH_TEXT(key, m) { return C.__strength(key, m); }
 function IMPROVE_TEXT(key, m, F) { return C.__improve(key, m, F); }
 
@@ -417,13 +528,13 @@ function faceBox(m, pad = 0.35) {
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   return { x: cx - s / 2, y: cy - s / 2, s };
 }
-function cropFace(m, size) {
+function cropFace(m, size, img = canvasImg) {
   const b = faceBox(m, 0.25);
   const c = document.createElement("canvas");
   c.width = c.height = size;
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#fbf5ef"; ctx.fillRect(0, 0, size, size);
-  ctx.drawImage(canvasImg, b.x, b.y, b.s, b.s, 0, 0, size, size);
+  ctx.drawImage(img, b.x, b.y, b.s, b.s, 0, 0, size, size);
   return c;
 }
 function drawMeasure(cv, m) {
@@ -507,14 +618,71 @@ function makePoster(R, avatarSrc) {
     ctx.fillStyle = "#fff"; roundRect(ctx, W - 160, 1215, 104, 104, 10); ctx.fill();
     ctx.fillStyle = "#8a7f88"; ctx.font = "20px sans-serif"; ctx.textAlign = "center"; ctx.fillText("二维码", W - 108, 1275);
 
-    const url = cv.toDataURL("image/jpeg", 0.92);
-    const wrap = document.createElement("div");
-    wrap.className = "poster-wrap";
-    wrap.innerHTML = `<img src="${url}" alt="海报" /><p>手机上长按图片保存 · 点空白处关闭</p><a class="btn primary" style="max-width:300px;text-align:center;text-decoration:none" download="颜究所报告.jpg" href="${url}">下载海报</a>`;
-    wrap.onclick = (e) => { if (e.target === wrap) wrap.remove(); };
-    document.body.appendChild(wrap);
+    // 稀有度徽章（头像右上角）
+    const tierColor = { R: "#8a7f88", SR: "#4a7bd0", SSR: "#d79a2b", UR: "#c8566b" }[R.rare.tier];
+    ctx.fillStyle = tierColor; ctx.beginPath(); ctx.arc(W / 2 + 112, 132, 46, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 5; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = `bold ${R.rare.tier.length > 2 ? 30 : 36}px sans-serif`; ctx.fillText(R.rare.tier, W / 2 + 112, 128);
+    ctx.font = "bold 18px sans-serif"; ctx.fillText(R.rare.label, W / 2 + 112, 154);
+
+    showPosterImage(cv.toDataURL("image/jpeg", 0.92), "颜究所报告.jpg");
   };
   av.src = avatarSrc;
+}
+function showPosterImage(url, name) {
+  const wrap = document.createElement("div");
+  wrap.className = "poster-wrap";
+  wrap.innerHTML = `<img src="${url}" alt="海报" /><p>手机上长按图片保存 · 点空白处关闭</p><a class="btn primary" style="max-width:300px;text-align:center;text-decoration:none" download="${name}" href="${url}">下载海报</a>`;
+  wrap.onclick = (e) => { if (e.target === wrap) wrap.remove(); };
+  document.body.appendChild(wrap);
+}
+
+// ---------- 合拍海报 ----------
+async function makePairPoster(P, avA, avB, styleA, styleB) {
+  const cv = $("#posterCanvas"), ctx = cv.getContext("2d");
+  const W = 750, H = 1334;
+  cv.width = W; cv.height = H;
+  const [ia, ib] = await Promise.all([loadImage(avA), loadImage(avB)]);
+  ctx.fillStyle = "#fbf5ef"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#2b2230"; ctx.fillRect(0, 0, W, 700);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#c8566b"; ctx.font = "bold 24px sans-serif"; ctx.fillText("YANJIUSUO · FACE LAB", W / 2, 70);
+  ctx.fillStyle = "#f0c9cf"; ctx.font = "30px sans-serif"; ctx.fillText(`${P.rel}五官相似度`, W / 2, 130);
+  const face = (img, x) => {
+    ctx.save(); ctx.beginPath(); ctx.arc(x, 300, 115, 0, 7); ctx.clip();
+    ctx.drawImage(img, x - 115, 185, 230, 230); ctx.restore();
+    ctx.strokeStyle = "#c8566b"; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, 300, 119, 0, 7); ctx.stroke();
+  };
+  face(ia, 220); face(ib, 530);
+  ctx.fillStyle = "#c8566b"; ctx.beginPath(); ctx.arc(W / 2, 300, 40, 0, 7); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 40px sans-serif"; ctx.fillText("♥", W / 2, 314);
+  ctx.fillStyle = "#f0c9cf"; ctx.font = "24px sans-serif";
+  ctx.fillText(styleA, 220, 458); ctx.fillText(styleB, 530, 458);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 130px sans-serif"; ctx.fillText(`${P.pct}%`, W / 2, 600);
+  ctx.font = "bold 40px sans-serif";
+  const tw = ctx.measureText(P.title).width + 60;
+  ctx.fillStyle = "#c8566b"; roundRect(ctx, W / 2 - tw / 2, 630, tw, 70, 35); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.fillText(P.title, W / 2, 680);
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#2b2230"; ctx.font = "bold 36px sans-serif"; ctx.fillText("最像的地方", 60, 790);
+  P.similar.forEach((t, i) => {
+    ctx.fillStyle = "#c8566b"; ctx.beginPath(); ctx.arc(78, 838 + i * 56, 10, 0, 7); ctx.fill();
+    ctx.fillStyle = "#2b2230"; ctx.font = "30px sans-serif"; ctx.fillText(t, 104, 848 + i * 56);
+  });
+  if (P.diffs.length) {
+    ctx.fillStyle = "#2b2230"; ctx.font = "bold 36px sans-serif"; ctx.fillText("最互补的地方", 60, 1052);
+    P.diffs.forEach((t, i) => {
+      ctx.fillStyle = "#8a7f88"; ctx.beginPath(); ctx.arc(78, 1098 + i * 52, 10, 0, 7); ctx.fill();
+      ctx.fillStyle = "#2b2230"; ctx.font = "28px sans-serif"; ctx.fillText(t, 104, 1108 + i * 52);
+    });
+  }
+  ctx.fillStyle = "#2b2230"; ctx.fillRect(0, 1200, W, 134);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 34px sans-serif"; ctx.fillText(PROMO.posterLine, 60, 1262);
+  ctx.fillStyle = "#f0c9cf"; ctx.font = "24px sans-serif"; ctx.fillText("和你的TA测测有多像 · 照片不上传", 60, 1302);
+  ctx.fillStyle = "#fff"; roundRect(ctx, W - 160, 1215, 104, 104, 10); ctx.fill();
+  ctx.fillStyle = "#8a7f88"; ctx.font = "20px sans-serif"; ctx.textAlign = "center"; ctx.fillText("二维码", W - 108, 1275);
+  showPosterImage(cv.toDataURL("image/jpeg", 0.92), "颜究所合拍.jpg");
 }
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);

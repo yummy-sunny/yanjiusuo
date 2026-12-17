@@ -89,6 +89,100 @@ export function starMatch(c, user, m) {
   return scored.slice(0, 3).map((x) => ({ ...x, pct: Math.round(clamp(58 + x.raw * 0.34, 60, 93)) }));
 }
 
+// ---------- 3. 雷达图：每项比例在人群里的位置 ----------
+// 没有真实用户库（照片不上传），按"人群里该比例围绕理想值的常见波动幅度"估算，页面会注明
+function normCdf(z) {
+  const t = 1 / (1 + 0.3275911 * Math.abs(z));
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z / 2);
+  return z >= 0 ? (1 + y) / 2 : (1 - y) / 2;
+}
+// 直接由评分的原始分换算（假设人群原始分约为 均值75、标准差12 的分布），保证和上面的评分、三大优势永远一致
+const SHORT = { thirds: "三庭", fiveEye: "五眼", sym: "对称", lowerFace: "唇颏", mouthNose: "唇鼻", nose: "鼻眼" };
+export function percentiles(sc) {
+  return sc.items.map((it) => ({ key: it.key, name: SHORT[it.key], pct: Math.round(clamp(normCdf((it.raw - 75) / 12) * 100, 5, 99)) }));
+}
+const FULL_NAME = { 三庭: "三庭比例", 五眼: "五眼比例", 对称: "左右对称度", 唇颏: "唇颏比例", 唇鼻: "唇鼻比例", 鼻眼: "鼻眼协调" };
+
+// ---------- 4. 稀有度 ----------
+// 各类型在人群里的大致占比（粗略估算，娱乐参考）
+const SHAPE_FREQ = { 鹅蛋脸: 0.28, 椭圆脸: 0.28, 圆脸: 0.2, 方脸: 0.12, 长脸: 0.1, 瓜子脸: 0.12, V型脸: 0.12, 心形脸: 0.08, 菱形脸: 0.07 };
+const EYE_FREQ = { 杏仁眼: 0.35, 圆杏眼: 0.15, 圆眼: 0.15, 小鹿眼: 0.12, 下垂眼: 0.12, 细长眼: 0.25, 丹凤眼: 0.25, 狐狸眼: 0.08 };
+const AXIS_FREQ = [0.25, 0.5, 0.25];
+const TIERS = [
+  [80, "R", "经典款", "最受欢迎的五官组合，耐看、好搭配"],
+  [300, "SR", "少见款", "不算大众的组合，有自己的辨识度"],
+  [1000, "SSR", "稀有款", "比较少见的组合，人群里很容易被记住"],
+  [Infinity, "UR", "隐藏款", "非常少见的组合，属于一眼难忘的长相"],
+];
+const nice = (n) => (n < 100 ? Math.round(n) : Number(n.toPrecision(2)));
+export function rarity(c, pcts) {
+  const p = SHAPE_FREQ[c.shape] * EYE_FREQ[c.eye] * AXIS_FREQ[c.volume] * AXIS_FREQ[c.line];
+  const n = nice(1 / p);
+  const [, tier, label, desc] = TIERS.find((t) => n < t[0]);
+  const cand = [
+    [`${c.shape}`, SHAPE_FREQ[c.shape], "脸型"],
+    [`${c.eye}`, EYE_FREQ[c.eye], "眼型"],
+    [["五官偏小巧精致", "", "五官偏大气浓郁"][c.volume], AXIS_FREQ[c.volume], "五官大小"],
+    [["线条偏柔和", "", "线条偏利落"][c.line], AXIS_FREQ[c.line], "线条感"],
+  ].sort((a, b) => a[1] - b[1]);
+  const rareLine = tier === "R"
+    ? `脸型（${c.shape}）和眼型（${c.eye}）都是大众喜欢的常见款`
+    : `最特别的是${cand[0][2]}：${cand[0][0]}，约 ${Math.round(cand[0][1] * 100)}% 的人是这样`;
+  const top = [...pcts].sort((a, b) => b.pct - a.pct)[0];
+  return { tier, label, desc, n, rareLine, topLine: `${FULL_NAME[top.name]}超过约 ${top.pct}% 的人` };
+}
+
+// ---------- 5. 闺蜜 / 情侣合拍 ----------
+export const RELATIONS = {
+  bestie: { label: "闺蜜", gender: () => "f", titles: ["双胞胎姐妹脸", "一看就是闺蜜", "互补型闺蜜", "反差萌闺蜜"] },
+  couple: { label: "情侣", gender: (g) => (g === "f" ? "m" : "f"), titles: ["天生夫妻相", "越看越有夫妻相", "互补型 CP", "反差萌 CP"] },
+  bro: { label: "兄弟", gender: () => "m", titles: ["双胞胎兄弟脸", "一看就是兄弟", "互补型兄弟", "反差萌兄弟"] },
+  friend: { label: "朋友", gender: (g) => g, titles: ["撞脸级好友", "气质相投", "互补型搭档", "反差萌搭档"] },
+};
+// [名称, 取值, 人群常见差异幅度, 数值大的说法, 数值小的说法]
+const PAIR_FEATS = [
+  ["脸型长宽", (m) => m.face.LW, 0.08, "脸型偏长", "脸型偏短圆"],
+  ["下颌宽度", (m) => m.face.jawRatio, 0.05, "下颌更宽", "下颌更窄"],
+  ["眼睛大小", (m) => m.eyes.eyeToFace, 0.015, "眼睛更大", "眼睛更精巧"],
+  ["眼睛开合度", (m) => m.eyes.ear, 0.04, "眼睛更圆", "眼睛更细长"],
+  ["眼尾走向", (m) => m.eyes.tilt, 2.5, "眼尾更上扬", "眼尾更柔和"],
+  ["眼距", (m) => m.eyes.interRatio, 0.1, "眼距更宽", "眼距更近"],
+  ["鼻翼宽度", (m) => m.nose.noseToInter, 0.1, "鼻翼更宽", "鼻翼更窄"],
+  ["嘴型宽度", (m) => m.lips.mouthToNose, 0.15, "嘴型更宽", "嘴型更小巧"],
+  ["嘴唇厚度", (m) => m.lips.lipThick, 0.012, "嘴唇更丰润", "嘴唇更薄"],
+  ["三庭比例", (m) => m.thirds.midToLow, 0.08, "中庭更长", "下庭更长"],
+  ["下巴比例", (m) => m.thirds.lipChin, 0.25, "下巴更长", "下巴更短"],
+  ["眉毛弧度", (m) => m.brows.browArch, 0.03, "眉形更弯", "眉形更平"],
+];
+export function pairCompare(A, B, relKey) {
+  const rel = RELATIONS[relKey];
+  const num = PAIR_FEATS.map(([name, f, sd, hi, lo]) => {
+    const a = f(A.m), b = f(B.m);
+    return { name, sim: clamp(1 - Math.abs(a - b) / sd / 3, 0, 1), a, b, hi, lo };
+  });
+  const cats = [
+    [SHAPE_FAMILY[A.c.shape] === SHAPE_FAMILY[B.c.shape], A.c.shape === B.c.shape ? `都是${A.c.shape}` : "脸型轮廓同一类"],
+    [EYE_FAMILY[A.c.eye] === EYE_FAMILY[B.c.eye], A.c.eye === B.c.eye ? `都是${A.c.eye}` : "眼型同一类"],
+    [A.c.volume === B.c.volume, "五官大小同一档"],
+    [A.c.line === B.c.line, "线条感一样"],
+    [A.c.lip === B.c.lip, `都是${A.c.lip}`],
+  ];
+  const raw = num.reduce((s, x) => s + x.sim, 0) / num.length;
+  const cat = cats.filter((x) => x[0]).length / cats.length;
+  const pct = Math.round(clamp(40 + 55 * (0.65 * raw + 0.35 * cat), 40, 97));
+  const title = rel.titles[pct >= 85 ? 0 : pct >= 72 ? 1 : pct >= 60 ? 2 : 3];
+
+  const similar = [
+    ...cats.filter((x) => x[0]).map((x) => ({ text: x[1], w: 1 })),
+    ...num.filter((x) => x.sim >= 0.8).map((x) => ({ text: `${x.name}几乎一样`, w: x.sim })),
+  ].sort((a, b) => b.w - a.w).slice(0, 3).map((x) => x.text);
+  if (!similar.length) similar.push("整体五官比例接近");
+
+  const diffs = [...num].sort((a, b) => a.sim - b.sim).filter((x) => x.sim < 0.6).slice(0, 2)
+    .map((x) => (x.a > x.b ? `你${x.hi}，TA${x.lo}` : `你${x.lo}，TA${x.hi}`));
+  return { pct, title, similar, diffs, rel: rel.label };
+}
+
 // ---------- 2. 四地区审美打分 ----------
 export function regionScores(m, c, user) {
   const M = user.gender === "m";

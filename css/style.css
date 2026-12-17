@@ -96,6 +96,28 @@ button { font: inherit; cursor: pointer; border: 0; }
 .fill { height: 100%; background: linear-gradient(90deg, #e9a5b1, var(--rose)); border-radius: 99px; }
 .bar small { font-size: 12px; color: var(--muted); }
 
+/* 雷达 + 稀有度 */
+.rare { display: flex; align-items: center; gap: 12px; background: var(--cream); border-radius: 14px; padding: 12px; margin: 4px 0 8px; }
+.rare-tier { flex: none; width: 58px; height: 58px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 20px; letter-spacing: -0.5px; background: #8a7f88; }
+.rare-SR .rare-tier { background: #4a7bd0; }
+.rare-SSR .rare-tier { background: linear-gradient(135deg, #f1c35a, #d79a2b); }
+.rare-UR .rare-tier { background: linear-gradient(135deg, #e07a8d, #8e3fa8); }
+.rare b { display: block; font-size: 17px; }
+.rare small { font-size: 12px; color: var(--muted); }
+#radarCanvas { width: 100%; max-width: 340px; display: block; margin: 4px auto 0; }
+
+/* 合拍 */
+.pair-rel { margin: 10px 0 0; }
+.pair-up { text-align: center; cursor: pointer; }
+.pair-wait { text-align: center; color: var(--muted); margin: 14px 0; }
+.pair-card { background: var(--ink); color: #fff; border-radius: 16px; padding: 16px 12px; margin-top: 14px; text-align: center; }
+.pair-faces { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.pair-faces img { width: 92px; height: 92px; border-radius: 50%; border: 3px solid var(--rose); object-fit: cover; }
+.pair-faces span { font-size: 26px; font-weight: 800; color: #fff; min-width: 70px; }
+.pair-title { display: inline-block; margin-top: 10px; background: var(--rose); padding: 5px 16px; border-radius: 99px; font-weight: 700; }
+.pair-styles { display: flex; justify-content: space-around; margin-top: 10px; font-size: 12px; color: #f0c9cf; }
+.pair-note { font-size: 12px; color: var(--muted); }
+
 /* 好玩模块 */
 .star { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .star:last-of-type { border: 0; }
