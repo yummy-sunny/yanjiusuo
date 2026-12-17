@@ -1,7 +1,7 @@
-import { measure, LIP_OUTER, LIP_INNER } from "./analyze.js?v=13";
-import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS, pastLife, ageLook, TRY } from "./fun.js?v=13";
-import { tenScale, faceType, skinQuality } from "./extra.js?v=13";
-import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=13";
+import { measure, LIP_OUTER, LIP_INNER } from "./analyze.js?v=14";
+import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS, pastLife, ageLook, TRY } from "./fun.js?v=14";
+import { tenScale, faceType, skinQuality } from "./extra.js?v=14";
+import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=14";
 
 // 引流位：上架前改成你自己的店铺 / 服务信息
 const PROMO = {
@@ -131,7 +131,7 @@ async function loadFaceMesh() {
 // 模型文件放在本站，国内首次下载较慢，只在主引擎失败时才用
 async function loadTasksVision() {
   const frame = document.createElement("iframe");
-  frame.src = new URL("../backup.html?v=13", import.meta.url).href;
+  frame.src = new URL("../backup.html?v=14", import.meta.url).href;
   frame.style.display = "none";
   document.body.appendChild(frame);
   const cw = frame.contentWindow;
@@ -562,7 +562,7 @@ function lockHTML(F, T) {
   <div class="sec lock">
     <h2><i>锁</i>完整版还能看到</h2>
     <ul class="lock-list">${items.map((x) => `<li>${x}</li>`).join("")}</ul>
-    <p>你现在看的是基础版。想看全部内容，请回到小红书店铺选择「完整版」。</p>
+    <p>你现在看的是基础版。想看全部内容，请回到小红书笔记，点开商品选「完整版」。</p>
   </div>`;
 }
 
@@ -708,7 +708,7 @@ function showPair(R, avatar, other, rel) {
   $("#pairPosterBtn").onclick = () => makePairPoster(P, avatar, av2, R.style.n, style2.n);
 }
 
-import * as C from "./content.js?v=13";
+import * as C from "./content.js?v=14";
 function STRENGTH_TEXT(key, m) { return C.__strength(key, m); }
 function IMPROVE_TEXT(key, m, F, T) { return C.__improve(key, m, F, T); }
 
