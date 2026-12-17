@@ -1,5 +1,5 @@
 // 文案库：每一句话都由测量数据决定，不再按"风格标签"套固定模板
-// m = analyze.js 输出的面部档案；user = { gender: 'f'|'m', age: '18'|'25'|'35'|'45' }
+// m = analyze.js 输出的面部档案；user = { gender: 'f'|'m', age: '12'|'18'|'25'|'35'|'45' }（12 = 18 岁以下）
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -205,38 +205,41 @@ const IMPROVE = {
 // ---------------- 4. 五官逐项 ----------------
 export function features(m, c, user) {
   const F = user.gender === "f";
+  const T = +user.age < 18; // 18 岁以下：不给化妆建议
+  const MK = F && !T; // 是否给化妆类建议
   const e = m.eyes;
   return [
     {
       icon: "眼", name: "眼睛", tags: [c.disp.eye, c.disp.eyeSize, c.disp.eyeDist],
       data: `眼宽占脸宽 ${Math.round(e.eyeToFace * 100)}%｜眼睛高宽比 ${r2(e.ear)}｜外眼角${e.tilt >= 0 ? "上扬" : "下垂"} ${r1(Math.abs(e.tilt))}°`,
       good: eyeGood(c, e),
-      tips: F ? eyeTipsF(c) : eyeTipsM(c),
+      tips: MK ? eyeTipsF(c) : F ? ["保证睡眠、少熬夜，眼睛就是最大的加分项", "看屏幕久了记得休息远眺，眼神会更有神"] : eyeTipsM(c),
     },
     {
       icon: "眉", name: "眉毛", tags: [c.brow, c.disp.browDist],
       data: `眉眼距离 = ${r2(m.brows.browGap)} 个眼宽｜眉尾${m.brows.browLift >= 0 ? "高于" : "低于"}眉头 ${Math.round(Math.abs(m.brows.browLift) * 100)}%`,
       good: [c.brow === "平直眉" ? "平直眉显年轻、显温和" : c.brow.includes("挑") || c.brow === "剑眉" ? "眉尾上扬，显得精神有气场" : "眉形有自然弧度，柔和耐看"],
-      tips: browTips(c, F),
+      tips: browTips(c, F, T),
     },
     {
       icon: "鼻", name: "鼻子", tags: [c.disp.noseWidth],
       data: `鼻翼宽 = ${r2(m.nose.noseToInter)} 倍内眼角间距｜鼻长占脸长 ${Math.round(m.nose.noseLenRatio * 100)}%`,
       good: [c.noseWidth === "鼻翼适中" ? "鼻翼宽度和眼距匹配，是标准的协调比例" : c.noseWidth === "鼻翼窄挺" ? "鼻翼窄而利落，正面看很精致" : "鼻头有肉感，显得亲和、有福气"],
-      tips: F ? (c.noseWidth === "鼻翼偏宽" ? ["鼻翼两侧用比肤色深 1 号的阴影轻扫", "高光只打在鼻梁中段和鼻尖一个点"] : ["鼻影可省略，保持自然更高级", "鼻梁中段一点高光即可提升立体感"])
+      tips: MK ? (c.noseWidth === "鼻翼偏宽" ? ["鼻翼两侧用比肤色深 1 号的阴影轻扫", "高光只打在鼻梁中段和鼻尖一个点"] : ["鼻影可省略，保持自然更高级", "鼻梁中段一点高光即可提升立体感"])
         : (c.noseWidth === "鼻翼偏宽" ? ["选眼镜时选鼻托偏高的款式", "注意鼻翼两侧清洁，避免泛油显得更宽"] : ["注意鼻部清洁控油即可"]),
     },
     {
       icon: "唇", name: "嘴唇", tags: [c.disp.lip, c.lipBalance, c.disp.mouthWidth],
       data: `上唇 : 下唇 = 1 : ${r2(m.lips.lipRatio)}（理想 1 : 1.6）｜嘴宽 = ${r2(m.lips.mouthToNose)} 倍鼻宽`,
       good: [c.lipBalance === "上下唇比例协调" ? "上下唇比例协调，唇形自然好看" : c.lip === "丰润唇" ? "唇部饱满，有天然的亲和力" : "唇形清晰，显得干净利落"],
-      tips: F ? lipTipsF(c) : ["干燥季节用无色润唇膏，避免起皮", c.lip === "薄唇" ? "表情放松、多微笑，嘴唇会更显饱满" : "保持唇色自然健康即可"],
+      tips: MK ? lipTipsF(c) : ["干燥季节用无色润唇膏，避免起皮", c.lip === "薄唇" ? "表情放松、多微笑，嘴唇会更显饱满" : "保持唇色自然健康即可"],
     },
     {
       icon: "颏", name: "下巴", tags: [c.disp.chin],
       data: `鼻底-唇缝 : 唇缝-下巴 = 1 : ${r2(m.thirds.lipChin)}（理想 1 : 2）`,
       good: [c.chin === "下巴比例标准" ? "下巴长度标准，侧脸线条干净" : c.chin === "下巴偏短" ? "下巴偏短，显年轻、显脸小" : "下巴偏长，显得成熟稳重、有气质"],
-      tips: c.chin === "下巴偏短" ? (F ? ["下巴中央点高光，视觉拉长", "发型可选有顶部蓬松度的款式"] : ["留短胡茬能拉长下巴视觉", "选 V 领比圆领更显下巴"])
+      tips: T ? (c.chin === "下巴偏短" ? ["选 V 领比圆领更显下巴", "发型可选有顶部蓬松度的款式"] : c.chin === "下巴偏长" ? ["可以留一点刘海平衡上下比例", "发型顶部不要太高"] : ["保持现状即可，注意侧脸下颌线别被头发完全遮住"])
+        : c.chin === "下巴偏短" ? (F ? ["下巴中央点高光，视觉拉长", "发型可选有顶部蓬松度的款式"] : ["留短胡茬能拉长下巴视觉", "选 V 领比圆领更显下巴"])
         : c.chin === "下巴偏长" ? (F ? ["下巴尖扫一点阴影", "可以留空气刘海平衡上下比例"] : ["下巴保持干净，不建议留山羊胡", "发型顶部不要太高"])
         : ["保持现状即可，注意侧脸下颌线别被头发完全遮住"],
     },
@@ -272,13 +275,19 @@ function eyeTipsM(c) {
   if (c.eye.includes("圆")) t.push("方框眼镜能增加一点成熟感");
   return t;
 }
-function browTips(c, F) {
+function browTips(c, F, T = false) {
   const byShape = {
     圆脸: "眉峰略高一点，能在视觉上拉长脸型", 方脸: "眉形带一点弧度，柔化下颌的棱角", 长脸: "平直眉最适合，能横向拉宽、缩短脸长",
     菱形脸: "眉形平缓、眉尾不宜太挑", 心形脸: "柔和的自然弧眉最协调", 瓜子脸: "大多数眉形都适合，自然弧眉最显温柔", V型脸: "自然平直眉显得更利落",
     鹅蛋脸: "大多数眉形都适合，可按风格自由选择", 椭圆脸: "大多数眉形都适合，保持干净整洁即可",
   };
   const t = [byShape[c.shape]];
+  if (T) {
+    if (c.browDist === "眉眼距偏远") t.push("修眉时保留下缘的毛，别修得太高");
+    if (c.browDist === "眉眼距近") t.push("眉毛下方的杂毛修掉，眼睛会更舒展");
+    t.push("只修明显的杂毛就好，保持眉毛自然的浓密度最显青春");
+    return t;
+  }
   if (c.browDist === "眉眼距偏远") t.push(F ? "眉毛下缘略往下画，缩短眉眼距会更有神" : "修眉时保留下缘的毛，别修得太高");
   if (c.browDist === "眉眼距近") t.push(F ? "修掉眉毛下缘的杂毛，眼睛会更舒展" : "眉毛下方的杂毛定期修掉，显得更精神");
   if (!F) t.push("只修杂毛、不要修细，男生眉毛浓一些更显精神");
@@ -342,16 +351,26 @@ function careTips(m, c, user) {
   if (m.skin.a > 16) t.push("面部易泛红，选择温和无香精的洁面和修护类面霜");
   if (m.skin.evenness >= 10) t.push("肤色有轻微不均，可以用含烟酰胺的精华提亮均匀");
   if (c.tone === "健康小麦色" || c.tone === "古铜深肤色") t.push("小麦色本身就很健康高级，重点是提亮气色，不必追求美白");
+  if (age < 18) t.push("青春期容易出油、长痘：温和洁面 + 清爽保湿 + 防晒就够了，不需要美白、抗老等功效型产品", "痘痘不要用手挤；反复或比较严重时，去医院皮肤科看看");
   if (age >= 35) t.push("晚间加入 A 醇或胜肽类抗老产品，从低浓度开始建立耐受");
   if (age >= 45) t.push("加强颈部和眼周保养，选质地更滋润的面霜");
-  if (!F && age < 35) t.push("男士基础三步：氨基酸洁面 + 保湿乳 + 防晒，足够了");
+  if (!F && age >= 18 && age < 35) t.push("男士基础三步：氨基酸洁面 + 保湿乳 + 防晒，足够了");
   t.push("照片无法准确判断毛孔和油性，这部分请以实际肤感为准");
   return t;
 }
 
 export function makeup(m, c, user, season) {
   const F = user.gender === "f";
+  const T = +user.age < 18;
   const s = SHAPE[c.shape];
+  if (T) {
+    return [
+      { t: "日常打理（学生版）", items: ["素颜就很好看：清洁、保湿、防晒做好，皮肤状态就是最好的“底妆”", "睡够觉、多喝水、多运动，比任何化妆品都显气色", F ? "嘴唇干的时候涂无色润唇膏就够了" : "胡须长出来用电动剃须刀刮干净，显得清爽", "额头和鼻子容易出油，用吸油纸或温和洁面就好"] },
+      { t: "眉毛", items: browTips(c, F, true) },
+      { t: "发型", items: (F ? s.hairF : s.hairM).length ? (F ? s.hairF : s.hairM).slice(0, 2) : ["几乎所有发型都适合，选清爽好打理的就好"] },
+      { t: "领型", items: [`适合：${s.neck}`] },
+    ];
+  }
   if (F) {
     return [
       { t: "底妆", items: [(skinInfo(m, c, user) || {}).foundation || "选和脖子颜色一致的粉底色号，避免假白",c.tone === "白皙透亮" ? "肤色已很透亮，薄涂即可，重点在遮瑕" : "选带一点光泽感的妆前乳，提升气色"] },
@@ -372,6 +391,7 @@ export function makeup(m, c, user, season) {
 // ---------------- 8. 年龄段专属 ----------------
 export function ageTips(c, user) {
   const age = +user.age, F = user.gender === "f";
+  if (age < 18) return { t: "18 岁以下：保持青春本色", items: ["这个年纪最好看的是干净清爽：作息规律、多运动，精气神就是颜值", "护肤做好清洁、保湿、防晒三步就够，不用功效型、抗老类产品", `你的「${c.shape}」适合清爽好打理的发型，可以参考上面的发型建议`, "五官还在发育变化中，这份报告只代表现在，过一两年再测结果可能不一样"] };
   if (age < 25) return { t: "18–24 岁：放大青春感", items: [F ? "妆容以清透为主，底妆越薄越显好皮肤" : "发型是变帅最快的方法，找一家靠谱的理发店", "不要过早用重度抗老产品，做好保湿和防晒", `你的「${c.shape}」可以大胆尝试不同发型，找到最适合自己的`] };
   if (age < 35) return { t: "25–34 岁：建立个人风格", items: ["这是确定个人风格的最好阶段，衣柜按色彩季型逐步替换", F ? "开始使用眼霜，预防细纹" : "开始固定护肤流程，晚上补一瓶保湿精华", "在重要场合（面试、约会、拍照）使用报告里的方案"] };
   if (age < 45) return { t: "35–44 岁：精致成熟感", items: [F ? "底妆选滋润型，避免粉感；腮红位置略提高显年轻" : "发型保持干净利落，鬓角和后颈定期修剪", "发色比自然色深半度更显精神", "衣服选质感好的基础款，比追潮流更显气质"] };
@@ -379,7 +399,15 @@ export function ageTips(c, user) {
 }
 
 export const __strength = (k, m) => STRENGTH[k](m);
-export const __improve = (k, m, F) => IMPROVE[k](m, F);
+const IMPROVE_TEEN = {
+  thirds: (m) => m.thirds.midToLow > 1 ? "中庭略长于下庭，留一点有层次的刘海，能让脸看起来更紧凑" : "下庭略长于中庭，选圆领、发型顶部做一点蓬松度，可以平衡下半脸",
+  fiveEye: (m) => m.eyes.interRatio > 1.18 ? "眼距略宽，眉头保持自然、不要修得太开，五官会更聚拢" : "眼距略近，眉头之间的杂毛修干净，会更舒展",
+  sym: (m, F) => IMPROVE.sym(m, F),
+  lowerFace: (m) => m.thirds.lipChin < 2 ? "下巴比例略短，选 V 领、发型增加顶部蓬松度，能在视觉上拉长下巴" : "下巴比例略长，留一点刘海、发型顶部不要太高，脸会更均衡",
+  mouthNose: () => "保持唇部滋润，多微笑，表情会更自然大方",
+  nose: (m) => m.nose.noseToInter > 1 ? "鼻翼略宽，注意鼻部清洁控油，戴眼镜可选鼻托较高的款式" : "鼻翼窄挺，整体已很利落",
+};
+export const __improve = (k, m, F, T = false) => (T ? IMPROVE_TEEN : IMPROVE)[k](m, F);
 export const __styleNames = (user) => STYLE[user.gender].map((row) => row.map((s) => {
   let n = s.n.replace("型", "");
   if (+user.age >= 35) n = n.replace("少女", "减龄").replace("少年", "减龄");

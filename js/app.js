@@ -1,7 +1,7 @@
 import { FaceLandmarker, FilesetResolver } from "../lib/vision_bundle.mjs";
-import { measure } from "./analyze.js?v=7";
-import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS } from "./fun.js?v=7";
-import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=7";
+import { measure } from "./analyze.js?v=8";
+import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS } from "./fun.js?v=8";
+import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=8";
 
 // 引流位：上架前改成你自己的店铺 / 服务信息
 const PROMO = {
@@ -251,6 +251,7 @@ const tags = (arr, cls = "") => `<div class="tags">${arr.map((t) => `<span class
 function render(R) {
   const { m, c, style, sc, season } = R;
   const F = user.gender === "f";
+  const T = +user.age < 18; // 18 岁以下：不出化妆内容、不出「情侣」
   const avatar = cropFace(m, 240).toDataURL("image/jpeg", 0.9);
   const vol = ["小", "中", "大"], lin = ["曲", "中", "直"];
   const grid = STYLE_GRID(c);
@@ -261,7 +262,7 @@ function render(R) {
     <div class="who">
       <span>按</span>
       <div class="who-seg" data-k="gender">${[["f", "女生"], ["m", "男生"]].map(([v, t]) => `<button data-v="${v}" class="${user.gender === v ? "on" : ""}">${t}</button>`).join("")}</div>
-      <div class="who-seg" data-k="age">${[["18", "18-24"], ["25", "25-34"], ["35", "35-44"], ["45", "45+"]].map(([v, t]) => `<button data-v="${v}" class="${user.age === v ? "on" : ""}">${t}</button>`).join("")}</div>
+      <div class="who-seg" data-k="age">${[["12", "18以下"], ["18", "18-24"], ["25", "25-34"], ["35", "35-44"], ["45", "45+"]].map(([v, t]) => `<button data-v="${v}" class="${user.age === v ? "on" : ""}">${t}</button>`).join("")}</div>
       <span>分析 · 选错了点一下就能换</span>
     </div>
     <img class="avatar" src="${avatar}" alt="" />
@@ -313,9 +314,9 @@ function render(R) {
   </div>
 
   <div class="sec fun" id="pairSec">
-    <h2><i>合</i>和闺蜜 / 对象比一比</h2>
+    <h2><i>合</i>${T ? "和闺蜜 / 好朋友比一比" : "和闺蜜 / 对象比一比"}</h2>
     <p>再传一张 TA 的正脸照，看看你们的五官有多像、哪里最互补。</p>
-    <div class="seg pair-rel">${Object.entries(RELATIONS).map(([k, r], i) => `<button data-v="${k}" class="${i === (F ? 0 : 2) ? "on" : ""}">${r.label}</button>`).join("")}</div>
+    <div class="seg pair-rel">${Object.entries(RELATIONS).filter(([k]) => !(T && k === "couple")).map(([k, r]) => `<button data-v="${k}" class="${k === (F ? "bestie" : "bro") ? "on" : ""}">${r.label}</button>`).join("")}</div>
     <label class="btn ghost pair-up">上传 TA 的照片<input type="file" accept="image/*" id="file2" hidden /></label>
     <div id="pairErr" class="err" hidden></div>
     <div id="pairOut"></div>
@@ -382,7 +383,7 @@ function render(R) {
   </div>` : ""}
 
   <div class="sec">
-    <h2><i>${F ? "妆" : "理"}</i>${F ? "专属妆容方案" : "形象打理方案"}</h2>
+    <h2><i>${F && !T ? "妆" : "理"}</i>${F && !T ? "专属妆容方案" : "形象打理方案"}</h2>
     ${R.mk.map((g) => `<h3>${g.t}</h3>${li(g.items)}`).join("")}
   </div>
 
@@ -401,7 +402,7 @@ function render(R) {
 
   <div class="sec">
     <h2><i>进</i>还能更好看的地方</h2>
-    ${li(sc.low.map((it) => IMPROVE_TEXT(it.key, m, F)))}
+    ${li(sc.low.map((it) => IMPROVE_TEXT(it.key, m, F, T)))}
   </div>
 
   <button class="btn primary" id="posterBtn">生成分享海报</button>
@@ -523,9 +524,9 @@ function showPair(R, avatar, other, rel) {
   $("#pairPosterBtn").onclick = () => makePairPoster(P, avatar, av2, R.style.n, style2.n);
 }
 
-import * as C from "./content.js?v=7";
+import * as C from "./content.js?v=8";
 function STRENGTH_TEXT(key, m) { return C.__strength(key, m); }
-function IMPROVE_TEXT(key, m, F) { return C.__improve(key, m, F); }
+function IMPROVE_TEXT(key, m, F, T) { return C.__improve(key, m, F, T); }
 
 function STYLE_GRID(c) {
   const names = C.__styleNames(user);
