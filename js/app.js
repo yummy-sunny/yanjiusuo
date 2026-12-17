@@ -1,13 +1,14 @@
-import { measure, LIP_OUTER, LIP_INNER } from "./analyze.js?v=12";
-import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS, pastLife, ageLook, TRY } from "./fun.js?v=12";
-import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=12";
+import { measure, LIP_OUTER, LIP_INNER } from "./analyze.js?v=13";
+import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS, pastLife, ageLook, TRY } from "./fun.js?v=13";
+import { tenScale, faceType, skinQuality } from "./extra.js?v=13";
+import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=13";
 
 // 引流位：上架前改成你自己的店铺 / 服务信息
 const PROMO = {
   title: "想要 1 对 1 形象改造方案？",
   text: "这里放你的业务入口：店铺口令、AI 改造效果图、1 对 1 形象咨询等。",
   button: "了解详情",
-  posterLine: "小红书搜索「颜究所」免费测",
+  posterLine: "小红书搜索「颜究所」测测你的脸",
 };
 
 const $ = (s) => document.querySelector(s);
@@ -19,6 +20,8 @@ const THEMES = {
 const TH = () => THEMES[user.gender] || THEMES.f;
 function applyTheme() { document.body.classList.toggle("male", user.gender === "m"); }
 const user = { gender: "f", age: "18" };
+// 两档：基础版（1.99）只看分数、你是什么脸、三大优势、雷达和海报；完整版（9.9）全部模块。完整版页面会设置 window.__TIER = "full"
+const isFull = () => window.__TIER === "full";
 let canvasImg = null; // 缩放后的照片（canvas）
 let landmarker = null;
 
@@ -128,7 +131,7 @@ async function loadFaceMesh() {
 // 模型文件放在本站，国内首次下载较慢，只在主引擎失败时才用
 async function loadTasksVision() {
   const frame = document.createElement("iframe");
-  frame.src = new URL("../backup.html?v=12", import.meta.url).href;
+  frame.src = new URL("../backup.html?v=13", import.meta.url).href;
   frame.style.display = "none";
   document.body.appendChild(frame);
   const cw = frame.contentWindow;
@@ -285,7 +288,7 @@ function build(m) {
   const sc = scores(m);
   const season = SEASON[c.season];
   const pcts = percentiles(sc);
-  return { m, c, style, sc, season, pcts, rare: rarity(c, pcts), past: pastLife(c, user), ageL: ageLook(m, c, user), stars: starMatch(c, user, m), regions: regionScores(m, c, user), feats: features(m, c, user), shape: shapeInfo(c, user), skin: skinInfo(m, c, user), mk: makeup(m, c, user, season), age: ageTips(c, user), head: headline(sc, style, c) };
+  return { m, c, style, sc, season, pcts, rare: rarity(c, pcts), past: pastLife(c, user), ageL: ageLook(m, c, user), stars: starMatch(c, user, m), regions: regionScores(m, c, user), feats: features(m, c, user), shape: shapeInfo(c, user), skin: skinInfo(m, c, user), mk: makeup(m, c, user, season), age: ageTips(c, user), head: headline(sc, style, c), ten: tenScale(sc.total, user), face: faceType(m, c, user), skinQ: skinQuality(m, user) };
 }
 
 // ---------- 渲染报告 ----------
@@ -297,13 +300,14 @@ function render(R) {
   const { m, c, style, sc, season } = R;
   const F = user.gender === "f";
   const T = +user.age < 18; // 18 岁以下：不出化妆内容、不出「情侣」
+  const full = isFull();
   const avatar = cropFace(m, 240).toDataURL("image/jpeg", 0.9);
   const vol = ["小", "中", "大"], lin = ["曲", "中", "直"];
   const grid = STYLE_GRID(c);
 
   $("#report").innerHTML = `
   <div class="r-head">
-    <div class="brand">YANJIUSUO · FACE LAB</div>
+    <div class="brand">YANJIUSUO · FACE LAB · ${full ? "完整版" : "基础版"}</div>
     <div class="who">
       <span>按</span>
       <div class="who-seg" data-k="gender">${[["f", "女生"], ["m", "男生"]].map(([v, t]) => `<button data-v="${v}" class="${user.gender === v ? "on" : ""}">${t}</button>`).join("")}</div>
@@ -311,10 +315,11 @@ function render(R) {
       <span>分析 · 选错了点一下就能换</span>
     </div>
     <img class="avatar" src="${avatar}" alt="" />
-    <div class="score">${sc.total}<small> / 100</small></div>
+    <div class="score">${R.ten.ten}<small> / 10</small></div>
+    <div class="rank">${R.ten.rank} · 超过约 ${R.ten.beat}% 的人</div>
     <div class="style-name">${style.n}</div>
     <div class="headline">${R.head}</div>
-    <div class="note">评分 = 6 项面部比例的实测结果加权，详见下方「测量数据」</div>
+    <div class="note">十分制由 6 项面部比例的实测结果换算（百分制 ${sc.total} 分）${full ? "，详见下方「测量数据」" : ""}</div>
   </div>
 
   ${m.smiling || m.lightWarn || m.quality.slightTurn ? `<div class="sec"><p>⚠️ ${m.smiling ? "照片是张嘴或大笑状态，嘴唇和下庭数据可能有偏差。" : ""}${m.quality.slightTurn ? "脸略微侧向一边，对称度和脸宽数据可能有偏差。" : ""}${m.lightWarn ? "光线偏暗或过曝，肤色判断可能有偏差。" : ""}建议用自然光下的闭嘴正脸照重测一次。</p></div>` : ""}
@@ -322,6 +327,20 @@ function render(R) {
   <div class="sec">
     <h2><i>优</i>你的三大优势</h2>
     ${sc.top.map((it, i) => `<div class="strength"><b>${i + 1}</b><p>${STRENGTH_TEXT(it.key, m)}</p></div>`).join("")}
+  </div>
+
+  <div class="sec fun">
+    <h2><i>脸</i>你是什么脸</h2>
+    <div class="ft-card"><span class="ft-no">${R.face.no}号</span><b>${R.face.name}</b><small>约 ${R.face.pct}% 的人是这个脸型</small></div>
+    <p>${R.face.desc}。</p>
+    ${full ? `
+    ${R.face.attract ? `<p class="ft-attract">💗 易吸：${R.face.attract}</p>` : ""}
+    <h3>为什么是这个脸型</h3><p>${R.face.why}</p>
+    <h3>「5 秒自测」6 道题，你的答案是</h3>
+    <div class="quiz-code">${R.face.quiz.code}</div>
+    <div class="quiz">${R.face.quiz.items.map((x, i) => `<div><small>${i + 1}. ${x.q}</small><b>${x.ab}</b><span>${x.text}</span></div>`).join("")}</div>
+    <div class="data">答案按你的实测比例自动判断，可以直接发到评论区和大家对答案。脸型按「五官量感 × 线条」划分，和下方风格定位对应，娱乐参考</div>
+    ` : `<p class="locked">🔒 完整版解锁：为什么是这个脸型${T ? "" : "、易吸什么样的人"}、「5 秒自测」6 道题答案串</p>`}
   </div>
 
   <div class="sec fun">
@@ -335,6 +354,7 @@ function render(R) {
     <div class="data">雷达图每个角 = 这项比例超过约多少比例的人（越靠外越好）。按人群常见比例粗略估算，不是真实用户排名，娱乐参考</div>
   </div>
 
+  ${full ? `
   <div class="sec fun">
     <h2><i>星</i>你的明星脸</h2>
     ${R.stars.map((s, i) => `
@@ -457,6 +477,18 @@ function render(R) {
     <h3>护理建议</h3>${li(R.skin.care)}
   </div>` : ""}
 
+  ${R.skinQ ? `
+  <div class="sec">
+    <h2><i>肤</i>肤质简析</h2>
+    ${R.skinQ.rows.map((r) => `
+      <div class="bar">
+        <div class="bar-top"><span>${r.name}</span><span>${r.score}</span></div>
+        <div class="track"><div class="fill" style="width:${r.score}%"></div></div>
+        <small>${r.good}。${r.tip}</small>
+      </div>`).join("")}
+    <div class="data">按照片里两颊的明暗、纹理和高光粗略估算，光线、美颜和滤镜影响很大，不是皮肤检测，仅供参考</div>
+  </div>` : ""}
+
   <div class="sec">
     <h2><i>${F && !T ? "妆" : "理"}</i>${F && !T ? "专属妆容方案" : "形象打理方案"}</h2>
     ${R.mk.map((g) => `<h3>${g.t}</h3>${li(g.items)}`).join("")}
@@ -479,6 +511,7 @@ function render(R) {
     <h2><i>进</i>还能更好看的地方</h2>
     ${li(sc.low.map((it) => IMPROVE_TEXT(it.key, m, F, T)))}
   </div>
+  ` : lockHTML(F, T)}
 
   <button class="btn primary" id="posterBtn">生成分享海报</button>
   <button class="btn ghost" id="againBtn">换张照片重测</button>
@@ -492,12 +525,14 @@ function render(R) {
   <p class="foot">评分基于面部比例的几何测量，只反映"比例与标准值的接近程度"，不代表个人魅力和价值。<br>照片只在本机分析，不会上传或保存。<br><span style="opacity:.6">技术信息：模型就绪 ${((window.__modelReadyMs||0)/1000).toFixed(1)} 秒 · 识别 ${((window.__detectMs||0)/1000).toFixed(1)} 秒 · ${window.__modelSource||""}</span></p>
   `;
 
-  drawMeasure($("#measureCanvas"), m);
   drawRadar($("#radarCanvas"), R.pcts);
-  setupTry(R, F && !T);
+  if (full) {
+    drawMeasure($("#measureCanvas"), m);
+    setupTry(R, F && !T);
+    setupPair(R, avatar);
+  }
   $("#posterBtn").onclick = () => makePoster(R, avatar);
   $("#againBtn").onclick = () => show("home");
-  setupPair(R, avatar);
   // 报告里一键切换男女 / 年龄：直接用已测好的数据重新生成，不用重新识别
   document.querySelectorAll("#report .who-seg").forEach((seg) => {
     seg.addEventListener("click", (e) => {
@@ -511,6 +546,24 @@ function render(R) {
       window.scrollTo(0, 0);
     });
   });
+}
+
+// 基础版：列出完整版才有的内容
+function lockHTML(F, T) {
+  const items = [
+    `「你是什么脸」完整解读${T ? "" : "（含易吸什么样的人）"} + 6 道题答案串`,
+    "明星脸匹配", "古风前世身份", "放在不同地方的审美里", "看起来几岁",
+    F && !T ? "口红、腮红、衣服颜色试色" : "衣服颜色试色",
+    T ? "和闺蜜 / 好朋友合拍对比" : "和闺蜜 / 对象合拍对比",
+    "测量图 + 五官逐项分析", "肤色季型 + 肤质简析",
+    F && !T ? "专属妆容、发型、配饰方案" : "形象打理、发型、配饰方案",
+  ];
+  return `
+  <div class="sec lock">
+    <h2><i>锁</i>完整版还能看到</h2>
+    <ul class="lock-list">${items.map((x) => `<li>${x}</li>`).join("")}</ul>
+    <p>你现在看的是基础版。想看全部内容，请回到小红书店铺选择「完整版」。</p>
+  </div>`;
 }
 
 // ---------- 色彩试衣 / 口红试色 ----------
@@ -655,7 +708,7 @@ function showPair(R, avatar, other, rel) {
   $("#pairPosterBtn").onclick = () => makePairPoster(P, avatar, av2, R.style.n, style2.n);
 }
 
-import * as C from "./content.js?v=12";
+import * as C from "./content.js?v=13";
 function STRENGTH_TEXT(key, m) { return C.__strength(key, m); }
 function IMPROVE_TEXT(key, m, F, T) { return C.__improve(key, m, F, T); }
 
@@ -733,8 +786,8 @@ function makePoster(R, avatarSrc) {
     ctx.drawImage(av, W / 2 - 120, 110, 240, 240); ctx.restore();
     ctx.strokeStyle = "#fff"; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(W / 2, 230, 124, 0, 7); ctx.stroke();
 
-    ctx.fillStyle = "#fff"; ctx.font = "bold 130px sans-serif"; ctx.fillText(R.sc.total, W / 2, 500);
-    ctx.font = "30px sans-serif"; ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillText("面部比例美学分", W / 2, 550);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 130px sans-serif"; ctx.fillText(R.ten.ten, W / 2, 500);
+    ctx.font = "30px sans-serif"; ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillText(`${R.ten.rank} · 超过约 ${R.ten.beat}% 的人`, W / 2, 550);
     // 风格标签
     ctx.font = "bold 40px sans-serif";
     const tw = ctx.measureText(R.style.n).width + 60;
@@ -750,10 +803,9 @@ function makePoster(R, avatarSrc) {
       ctx.fillStyle = "#2b2230"; ctx.font = "30px sans-serif"; ctx.fillText(`${it.name}  ${it.score}分`, 112, 772 + i * 56);
     });
     // 好玩模块一句话
-    const best = R.regions.find((r) => r.best);
     ctx.fillStyle = TH().soft; roundRect(ctx, 40, 912, W - 80, 64, 32); ctx.fill();
     ctx.fillStyle = TH().a; ctx.font = "bold 28px sans-serif"; ctx.textAlign = "center";
-    ctx.fillText(`明星脸：${R.stars[0].name} ${R.stars[0].pct}%  ·  最吃香：${best.name} ${best.score}分`, W / 2, 954);
+    ctx.fillText(isFull() ? `${R.face.no}号 ${R.face.name}  ·  明星脸：${R.stars[0].name} ${R.stars[0].pct}%` : `我是 ${R.face.no} 号「${R.face.name}」  ·  稀有度：${R.rare.label}`, W / 2, 954);
     ctx.textAlign = "left";
     // 色卡
     ctx.fillStyle = "#2b2230"; ctx.font = "bold 36px sans-serif"; ctx.fillText(`我的色彩：${R.season.name}`, 60, 1036);

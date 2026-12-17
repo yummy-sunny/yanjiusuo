@@ -89,6 +89,7 @@ button { font: inherit; cursor: pointer; border: 0; }
 .score { font-size: 64px; font-weight: 800; line-height: 1; margin-top: 14px; }
 .score small { font-size: 18px; font-weight: 500; opacity: .6; }
 .style-name { display: inline-block; margin-top: 12px; background: #fff; color: var(--rose); padding: 6px 18px; border-radius: 99px; font-weight: 700; font-size: 18px; }
+.rank { font-size: 15px; font-weight: 700; margin-top: 6px; opacity: .95; }
 .headline { margin-top: 12px; font-size: 15px; color: #fff; line-height: 1.6; }
 .note { font-size: 11px; opacity: .55; margin-top: 10px; }
 .who { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: rgba(255,255,255,.9); margin: -4px 0 16px; }
@@ -208,3 +209,20 @@ button { font: inherit; cursor: pointer; border: 0; }
 .try-row button.on { border-color: var(--rose); background: #fff; font-weight: 700; }
 .try-row button.bad { color: var(--muted); }
 .try-row button.bad::after { content: "×"; color: #d33; font-weight: 800; margin-left: 2px; }
+/* 你是什么脸 */
+.ft-card { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; background: var(--pop-soft); border-radius: 14px; padding: 14px; margin: 4px 0 8px; }
+.ft-no { background: var(--pop); color: #fff; font-weight: 800; border-radius: 99px; padding: 2px 12px; font-size: 14px; }
+.ft-card b { font-size: 24px; color: var(--rose); }
+.ft-card small { color: var(--muted); font-size: 12px; width: 100%; }
+.ft-attract { background: var(--rose-soft); border-radius: 10px; padding: 8px 12px; font-weight: 700; }
+.quiz-code { font-size: 30px; font-weight: 800; letter-spacing: 6px; color: var(--rose); text-align: center; margin: 4px 0 8px; }
+.quiz { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.quiz div { background: var(--cream); border-radius: 10px; padding: 8px; text-align: center; }
+.quiz small { display: block; font-size: 12px; color: var(--muted); }
+.quiz b { display: block; font-size: 20px; color: var(--rose); }
+.quiz span { font-size: 12px; }
+.locked { color: var(--muted); font-size: 13px; background: var(--cream); border-radius: 10px; padding: 8px 12px; }
+/* 基础版：完整版内容清单 */
+.lock-list { list-style: none; padding: 0; margin: 6px 0 10px; }
+.lock-list li { padding: 7px 0 7px 26px; border-bottom: 1px dashed var(--line); position: relative; }
+.lock-list li::before { content: "🔒"; position: absolute; left: 0; }

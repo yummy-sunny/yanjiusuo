@@ -173,7 +173,26 @@ function sampleSkin(img, W, H, raw, faceW) {
   const q = Math.max(1, Math.ceil(browPx.length / 4)); // 最暗的 1/4 才是眉毛本身
   const browL = browPx.length ? browPx.slice(0, q).reduce((a, b) => a + b, 0) / q : L - 40;
 
-  return { L, a: A, b: Bv, ita, hue, evenness, contrast: L - browL, rgb, hex: toHex(rgb) };
+  // 肤质简版：纹理 = 两颊相邻像素的平均明暗差（越小越细腻）；光泽 = 最亮 10% 比中位数亮多少
+  const texAt = (i) => {
+    const p = raw(i);
+    const x0 = Math.max(0, Math.round(p.x - r)), y0 = Math.max(0, Math.round(p.y - r));
+    const w = Math.max(2, Math.min(W - x0, r * 2)), h = Math.max(2, Math.min(H - y0, r * 2));
+    const data = ctx.getImageData(x0, y0, w, h).data;
+    const Lg = [];
+    for (let k = 0; k < data.length; k += 4) Lg.push(rgb2lab(data[k], data[k + 1], data[k + 2])[0]);
+    let sum = 0, n = 0;
+    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
+      const v = Lg[y * w + x];
+      sum += Math.abs(v - Lg[y * w + x + 1]) + Math.abs(v - Lg[(y + 1) * w + x]); n += 2;
+    }
+    return n ? sum / n : 0;
+  };
+  const texture = [50, 280, 205, 425].map(texAt).sort((a, b) => a - b).slice(0, 3).reduce((a, b) => a + b, 0) / 3; // 去掉最粗糙的一块（可能压到发丝或痣）
+  const Ls = [...left, ...right].map((p) => p.lab[0]).sort((a, b) => a - b);
+  const glow = Ls.length ? Ls[Math.floor(Ls.length * 0.9)] - Ls[Math.floor(Ls.length / 2)] : 0;
+
+  return { L, a: A, b: Bv, ita, hue, evenness, texture, glow, contrast: L - browL, rgb, hex: toHex(rgb) };
 }
 
 function toHex([r, g, b]) {
