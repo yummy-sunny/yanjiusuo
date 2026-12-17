@@ -1,6 +1,6 @@
-import { measure } from "./analyze.js?v=9";
-import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS } from "./fun.js?v=9";
-import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=9";
+import { measure, LIP_OUTER, LIP_INNER } from "./analyze.js?v=11";
+import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS, pastLife, ageLook, TRY } from "./fun.js?v=11";
+import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=11";
 
 // 引流位：上架前改成你自己的店铺 / 服务信息
 const PROMO = {
@@ -11,6 +11,13 @@ const PROMO = {
 };
 
 const $ = (s) => document.querySelector(s);
+// 女生粉紫、男生蓝青；画布（雷达、海报）也用同一套颜色
+const THEMES = {
+  f: { a: "#ff4f86", fill: "rgba(255,79,134,.25)", soft: "#ffe4ee", stops: ["#ff8fb1", "#ff5c8a", "#9b6bff"] },
+  m: { a: "#2b7fff", fill: "rgba(43,127,255,.25)", soft: "#e2efff", stops: ["#3ddbc4", "#2fa8ff", "#4f63ff"] },
+};
+const TH = () => THEMES[user.gender] || THEMES.f;
+function applyTheme() { document.body.classList.toggle("male", user.gender === "m"); }
 const user = { gender: "f", age: "18" };
 let canvasImg = null; // 缩放后的照片（canvas）
 let landmarker = null;
@@ -23,6 +30,7 @@ document.querySelectorAll(".seg").forEach((seg) => {
     seg.querySelectorAll("button").forEach((x) => x.classList.remove("on"));
     b.classList.add("on");
     user[seg.dataset.name] = b.dataset.v;
+    applyTheme();
   });
 });
 
@@ -120,7 +128,7 @@ async function loadFaceMesh() {
 // 模型文件放在本站，国内首次下载较慢，只在主引擎失败时才用
 async function loadTasksVision() {
   const frame = document.createElement("iframe");
-  frame.src = new URL("../backup.html?v=9", import.meta.url).href;
+  frame.src = new URL("../backup.html?v=11", import.meta.url).href;
   frame.style.display = "none";
   document.body.appendChild(frame);
   const cw = frame.contentWindow;
@@ -277,7 +285,7 @@ function build(m) {
   const sc = scores(m);
   const season = SEASON[c.season];
   const pcts = percentiles(sc);
-  return { m, c, style, sc, season, pcts, rare: rarity(c, pcts), stars: starMatch(c, user, m), regions: regionScores(m, c, user), feats: features(m, c, user), shape: shapeInfo(c, user), skin: skinInfo(m, c, user), mk: makeup(m, c, user, season), age: ageTips(c, user), head: headline(sc, style, c) };
+  return { m, c, style, sc, season, pcts, rare: rarity(c, pcts), past: pastLife(c, user), ageL: ageLook(m, c, user), stars: starMatch(c, user, m), regions: regionScores(m, c, user), feats: features(m, c, user), shape: shapeInfo(c, user), skin: skinInfo(m, c, user), mk: makeup(m, c, user, season), age: ageTips(c, user), head: headline(sc, style, c) };
 }
 
 // ---------- 渲染报告 ----------
@@ -285,6 +293,7 @@ const li = (arr) => `<ul>${arr.filter(Boolean).map((x) => `<li>${x}</li>`).join(
 const tags = (arr, cls = "") => `<div class="tags">${arr.map((t) => `<span class="tag ${cls}">${t}</span>`).join("")}</div>`;
 
 function render(R) {
+  applyTheme();
   const { m, c, style, sc, season } = R;
   const F = user.gender === "f";
   const T = +user.age < 18; // 18 岁以下：不出化妆内容、不出「情侣」
@@ -338,6 +347,17 @@ function render(R) {
   </div>
 
   <div class="sec fun">
+    <h2><i>古</i>你的前世身份</h2>
+    <div class="past">
+      <small>${R.past.era}</small>
+      <b>${R.past.who}</b>
+      <p class="poem">${R.past.poem[0]}，<br>${R.past.poem[1]}</p>
+    </div>
+    <p>${R.past.why}</p>
+    <div class="data">按风格类型 + 色彩季型匹配，纯属娱乐</div>
+  </div>
+
+  <div class="sec fun">
     <h2><i>地</i>放在不同地方的审美里</h2>
     <div class="regions">${R.regions.map((r) => `
       <div class="region${r.best ? " best" : ""}">
@@ -347,6 +367,25 @@ function render(R) {
         <p>${r.plus.join("<br>")}</p>
       </div>`).join("")}</div>
     <div class="data">${R.regions.map((r) => `${r.name}：${r.desc}`).join("<br>")}<br>分数由你的实测比例对照各地主流审美偏好计算，娱乐参考</div>
+  </div>
+
+  <div class="sec fun">
+    <h2><i>岁</i>看起来几岁</h2>
+    <div class="agebig"><small>你的五官看起来约</small><b>${R.ageL.look}<span>岁</span></b><p>${R.ageL.line}</p></div>
+    ${R.ageL.young.length ? `<h3>你的减龄点</h3>${li(R.ageL.young)}` : ""}
+    ${R.ageL.mature.length ? `<h3>成熟感来自</h3>${li(R.ageL.mature)}` : ""}
+    <div class="data">按五官比例里常见的"显年轻特征"估算，发型、表情、光线都会影响，不是真实年龄判断，娱乐参考</div>
+  </div>
+
+  <div class="sec fun">
+    <h2><i>试</i>${F && !T ? "妆容 · 色彩试色" : "色彩试衣"}</h2>
+    <p>把颜色放在你脸下面，看哪个让脸更亮、更干净。带 × 的是不适合你的颜色，放在一起对比更明显。</p>
+    <canvas id="tryCanvas"></canvas>
+    <h3>衣服颜色</h3>
+    <div class="try-row" data-k="drape">${[...season.good.map(([n, h]) => [n, h, false]), [...TRY[c.season].drapeBad, true]].map(([n, h, bad], i) => `<button data-v="${h}" class="${i === 0 ? "on" : ""}${bad ? " bad" : ""}"><span style="background:${h}"></span>${n}</button>`).join("")}</div>
+    ${F && !T ? `<h3>口红 + 腮红</h3>
+    <div class="try-row" data-k="lip"><button data-v="" class=""><span class="none"></span>素颜</button>${[...TRY[c.season].lips.map(([n, h]) => [n, h, false]), [...TRY[c.season].lipBad, true]].map(([n, h, bad], i) => `<button data-v="${h}" class="${i === 0 ? "on" : ""}${bad ? " bad" : ""}"><span style="background:${h}"></span>${n}</button>`).join("")}</div>` : ""}
+    <div class="data">试色效果受照片光线和美颜影响，仅作对比参考</div>
   </div>
 
   <div class="sec fun" id="pairSec">
@@ -455,6 +494,7 @@ function render(R) {
 
   drawMeasure($("#measureCanvas"), m);
   drawRadar($("#radarCanvas"), R.pcts);
+  setupTry(R, F && !T);
   $("#posterBtn").onclick = () => makePoster(R, avatar);
   $("#againBtn").onclick = () => show("home");
   setupPair(R, avatar);
@@ -473,6 +513,61 @@ function render(R) {
   });
 }
 
+// ---------- 色彩试衣 / 口红试色 ----------
+function setupTry(R, withLip) {
+  const state = { drape: R.season.good[0][1], lip: withLip ? TRY[R.c.season].lips[0][1] : "" };
+  const redraw = () => drawTry($("#tryCanvas"), R, state);
+  document.querySelectorAll("#report .try-row").forEach((row) => {
+    row.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      row.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      state[row.dataset.k] = b.dataset.v;
+      redraw();
+    });
+  });
+  redraw();
+}
+function drawTry(cv, R, st) {
+  const { m } = R, S = 560;
+  cv.width = cv.height = S;
+  const ctx = cv.getContext("2d");
+  const b = faceBox(m, 0.32);
+  const T = (p) => ({ x: ((p.x - b.x) / b.s) * S, y: ((p.y - b.y) / b.s) * S });
+  ctx.fillStyle = "#f3eee9"; ctx.fillRect(0, 0, S, S);
+  ctx.drawImage(canvasImg, b.x, b.y, b.s, b.s, 0, 0, S, S);
+  const P = Object.fromEntries(Object.entries(m.pts).map(([k, v]) => [k, T(v)]));
+  const fw = P[454].x - P[234].x;
+  if (st.lip) {
+    // 腮红：苹果肌位置的柔和圆晕
+    ctx.save(); ctx.globalCompositeOperation = "multiply";
+    for (const [a, c2] of [[50, 205], [280, 425]]) {
+      const x = (P[a].x + P[c2].x) / 2, y = (P[a].y + P[c2].y) / 2, r = fw * 0.13;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, hexA(TRY[R.c.season].blush, 0.45)); g.addColorStop(1, hexA(TRY[R.c.season].blush, 0));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+    // 口红：外轮廓减去内轮廓（张嘴时不涂到牙齿）
+    const path = new Path2D();
+    [LIP_OUTER, LIP_INNER].forEach((ring) => { ring.forEach((i, k) => (k ? path.lineTo(P[i].x, P[i].y) : path.moveTo(P[i].x, P[i].y))); path.closePath(); });
+    ctx.save(); ctx.filter = "blur(1.2px)";
+    ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = hexA(st.lip, 0.55); ctx.fill(path, "evenodd");
+    ctx.globalCompositeOperation = "color"; ctx.fillStyle = hexA(st.lip, 0.35); ctx.fill(path, "evenodd");
+    ctx.restore();
+  }
+  // 衣服颜色：下巴下方铺一块"布"
+  const top = Math.min(S - 60, P[152].y + fw * 0.12);
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(S / 2, top + S * 0.55, S * 0.82, S * 0.55, 0, 0, Math.PI * 2);
+  ctx.fillStyle = st.drape; ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 18; ctx.fill();
+  ctx.restore();
+}
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
 // ---------- 雷达图 ----------
 function drawRadar(cv, pcts) {
   const S = 600, cx = S / 2, cy = S / 2 + 6, rMax = 190;
@@ -489,13 +584,13 @@ function drawRadar(cv, pcts) {
   for (let i = 0; i < n; i++) { const [x, y] = at(i, rMax); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.strokeStyle = "#eee4dc"; ctx.stroke(); }
   ctx.beginPath();
   pcts.forEach((p, i) => { const [x, y] = at(i, rMax * Math.max(0.08, p.pct / 100)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-  ctx.closePath(); ctx.fillStyle = "rgba(200,86,107,.28)"; ctx.fill(); ctx.strokeStyle = "#c8566b"; ctx.lineWidth = 4; ctx.stroke();
+  ctx.closePath(); ctx.fillStyle = TH().fill; ctx.fill(); ctx.strokeStyle = TH().a; ctx.lineWidth = 4; ctx.stroke();
   pcts.forEach((p, i) => {
     const [x, y] = at(i, rMax * Math.max(0.08, p.pct / 100));
-    ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = "#c8566b"; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = TH().a; ctx.fill();
     const [lx, ly] = at(i, rMax + 58);
     ctx.textAlign = "center"; ctx.fillStyle = "#2b2230"; ctx.font = "bold 28px sans-serif"; ctx.fillText(p.name, lx, ly - 4);
-    ctx.fillStyle = "#c8566b"; ctx.font = "bold 24px sans-serif"; ctx.fillText(`超 ${p.pct}%`, lx, ly + 26);
+    ctx.fillStyle = TH().a; ctx.font = "bold 24px sans-serif"; ctx.fillText(`超 ${p.pct}%`, lx, ly + 26);
   });
 }
 
@@ -560,7 +655,7 @@ function showPair(R, avatar, other, rel) {
   $("#pairPosterBtn").onclick = () => makePairPoster(P, avatar, av2, R.style.n, style2.n);
 }
 
-import * as C from "./content.js?v=9";
+import * as C from "./content.js?v=11";
 function STRENGTH_TEXT(key, m) { return C.__strength(key, m); }
 function IMPROVE_TEXT(key, m, F, T) { return C.__improve(key, m, F, T); }
 
@@ -589,7 +684,7 @@ function cropFace(m, size, img = canvasImg) {
   const c = document.createElement("canvas");
   c.width = c.height = size;
   const ctx = c.getContext("2d");
-  ctx.fillStyle = "#fbf5ef"; ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = "#fff5f1"; ctx.fillRect(0, 0, size, size);
   ctx.drawImage(img, b.x, b.y, b.s, b.s, 0, 0, size, size);
   return c;
 }
@@ -598,7 +693,7 @@ function drawMeasure(cv, m) {
   cv.width = cv.height = S;
   const ctx = cv.getContext("2d");
   const b = faceBox(m, 0.18);
-  ctx.fillStyle = "#fbf5ef"; ctx.fillRect(0, 0, S, S);
+  ctx.fillStyle = "#fff5f1"; ctx.fillRect(0, 0, S, S);
   ctx.drawImage(canvasImg, b.x, b.y, b.s, b.s, 0, 0, S, S);
   ctx.fillStyle = "rgba(43,34,48,.25)"; ctx.fillRect(0, 0, S, S);
   const T = (pt) => ({ x: ((pt.x - b.x) / b.s) * S, y: ((pt.y - b.y) / b.s) * S });
@@ -613,14 +708,14 @@ function drawMeasure(cv, m) {
     ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(R, y); ctx.stroke();
     if (t) ctx.fillText(t, Math.min(R + 6, S - 40), (y + ys[k + 1][0]) / 2 + 6);
   });
-  ctx.strokeStyle = "#c8566b"; ctx.lineWidth = 2;
+  ctx.strokeStyle = TH().a; ctx.lineWidth = 2;
   [234, 33, 133, 362, 263, 454].forEach((i) => { ctx.beginPath(); ctx.moveTo(p[i].x, p[10].y - 6); ctx.lineTo(p[i].x, p[2].y); ctx.stroke(); });
   ctx.setLineDash([6, 6]); ctx.strokeStyle = "#fff";
   ctx.beginPath(); ctx.moveTo(p[10].x, p[10].y - 20); ctx.lineTo(p[152].x, p[152].y + 20); ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = "#c8566b";
+  ctx.fillStyle = TH().a;
   [64, 294, 61, 291, 172, 397, 13, 14].forEach((i) => { ctx.beginPath(); ctx.arc(p[i].x, p[i].y, 4, 0, 7); ctx.fill(); });
-  ctx.strokeStyle = "#c8566b";
+  ctx.strokeStyle = TH().a;
   ctx.beginPath(); ctx.moveTo(p[172].x, p[172].y); ctx.lineTo(p[397].x, p[397].y); ctx.stroke();
 }
 
@@ -628,36 +723,36 @@ function drawMeasure(cv, m) {
 function makePoster(R, avatarSrc) {
   const cv = $("#posterCanvas"), ctx = cv.getContext("2d");
   const W = 750, H = 1334;
-  ctx.fillStyle = "#fbf5ef"; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#2b2230"; ctx.fillRect(0, 0, W, 640);
+  ctx.fillStyle = "#fff5f1"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = popGrad(ctx, W, 640); ctx.fillRect(0, 0, W, 640);
   ctx.textAlign = "center";
-  ctx.fillStyle = "#c8566b"; ctx.font = "bold 24px sans-serif"; ctx.fillText("YANJIUSUO · FACE LAB", W / 2, 70);
+  ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.font = "bold 24px sans-serif"; ctx.fillText("YANJIUSUO · FACE LAB", W / 2, 70);
   const av = new Image();
   av.onload = () => {
     ctx.save(); ctx.beginPath(); ctx.arc(W / 2, 230, 120, 0, 7); ctx.clip();
     ctx.drawImage(av, W / 2 - 120, 110, 240, 240); ctx.restore();
-    ctx.strokeStyle = "#c8566b"; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(W / 2, 230, 124, 0, 7); ctx.stroke();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(W / 2, 230, 124, 0, 7); ctx.stroke();
 
     ctx.fillStyle = "#fff"; ctx.font = "bold 130px sans-serif"; ctx.fillText(R.sc.total, W / 2, 500);
-    ctx.font = "30px sans-serif"; ctx.fillStyle = "#f0c9cf"; ctx.fillText("面部比例美学分", W / 2, 550);
+    ctx.font = "30px sans-serif"; ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillText("面部比例美学分", W / 2, 550);
     // 风格标签
     ctx.font = "bold 40px sans-serif";
     const tw = ctx.measureText(R.style.n).width + 60;
-    ctx.fillStyle = "#c8566b"; roundRect(ctx, W / 2 - tw / 2, 580, tw, 70, 35); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.fillText(R.style.n, W / 2, 630);
+    ctx.fillStyle = "#fff"; roundRect(ctx, W / 2 - tw / 2, 580, tw, 70, 35); ctx.fill();
+    ctx.fillStyle = TH().a; ctx.fillText(R.style.n, W / 2, 630);
 
     // 三大优势
     ctx.textAlign = "left"; ctx.fillStyle = "#2b2230"; ctx.font = "bold 36px sans-serif"; ctx.fillText("我的三大优势", 60, 715);
     ctx.font = "30px sans-serif";
     R.sc.top.forEach((it, i) => {
-      ctx.fillStyle = "#c8566b"; ctx.beginPath(); ctx.arc(78, 762 + i * 56, 18, 0, 7); ctx.fill();
+      ctx.fillStyle = TH().a; ctx.beginPath(); ctx.arc(78, 762 + i * 56, 18, 0, 7); ctx.fill();
       ctx.fillStyle = "#fff"; ctx.font = "bold 22px sans-serif"; ctx.fillText(i + 1, 71, 770 + i * 56);
       ctx.fillStyle = "#2b2230"; ctx.font = "30px sans-serif"; ctx.fillText(`${it.name}  ${it.score}分`, 112, 772 + i * 56);
     });
     // 好玩模块一句话
     const best = R.regions.find((r) => r.best);
-    ctx.fillStyle = "#f6e3e6"; roundRect(ctx, 40, 912, W - 80, 64, 32); ctx.fill();
-    ctx.fillStyle = "#c8566b"; ctx.font = "bold 28px sans-serif"; ctx.textAlign = "center";
+    ctx.fillStyle = TH().soft; roundRect(ctx, 40, 912, W - 80, 64, 32); ctx.fill();
+    ctx.fillStyle = TH().a; ctx.font = "bold 28px sans-serif"; ctx.textAlign = "center";
     ctx.fillText(`明星脸：${R.stars[0].name} ${R.stars[0].pct}%  ·  最吃香：${best.name} ${best.score}分`, W / 2, 954);
     ctx.textAlign = "left";
     // 色卡
@@ -668,14 +763,12 @@ function makePoster(R, avatarSrc) {
       ctx.fillStyle = "#8a7f88"; ctx.font = "22px sans-serif"; ctx.textAlign = "center"; ctx.fillText(n, 114 + i * 128, 1162); ctx.textAlign = "left";
     });
     // 引流
-    ctx.fillStyle = "#2b2230"; ctx.fillRect(0, 1200, W, 134);
+    ctx.fillStyle = popGrad(ctx, W, 134, 1200); ctx.fillRect(0, 1200, W, 134);
     ctx.fillStyle = "#fff"; ctx.font = "bold 34px sans-serif"; ctx.fillText(PROMO.posterLine, 60, 1262);
-    ctx.fillStyle = "#f0c9cf"; ctx.font = "24px sans-serif"; ctx.fillText("真实测量三庭五眼 · 照片不上传", 60, 1302);
-    ctx.fillStyle = "#fff"; roundRect(ctx, W - 160, 1215, 104, 104, 10); ctx.fill();
-    ctx.fillStyle = "#8a7f88"; ctx.font = "20px sans-serif"; ctx.textAlign = "center"; ctx.fillText("二维码", W - 108, 1275);
+    ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.font = "24px sans-serif"; ctx.fillText("真实测量三庭五眼 · 照片不上传", 60, 1302);
 
     // 稀有度徽章（头像右上角）
-    const tierColor = { R: "#8a7f88", SR: "#4a7bd0", SSR: "#d79a2b", UR: "#c8566b" }[R.rare.tier];
+    const tierColor = { R: "#8a7f88", SR: "#4a7bd0", SSR: "#d79a2b", UR: "#8e3fa8" }[R.rare.tier];
     ctx.fillStyle = tierColor; ctx.beginPath(); ctx.arc(W / 2 + 112, 132, 46, 0, 7); ctx.fill();
     ctx.strokeStyle = "#fff"; ctx.lineWidth = 5; ctx.stroke();
     ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = `bold ${R.rare.tier.length > 2 ? 30 : 36}px sans-serif`; ctx.fillText(R.rare.tier, W / 2 + 112, 128);
@@ -699,31 +792,31 @@ async function makePairPoster(P, avA, avB, styleA, styleB) {
   const W = 750, H = 1334;
   cv.width = W; cv.height = H;
   const [ia, ib] = await Promise.all([loadImage(avA), loadImage(avB)]);
-  ctx.fillStyle = "#fbf5ef"; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#2b2230"; ctx.fillRect(0, 0, W, 700);
+  ctx.fillStyle = "#fff5f1"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = popGrad(ctx, W, 700); ctx.fillRect(0, 0, W, 700);
   ctx.textAlign = "center";
-  ctx.fillStyle = "#c8566b"; ctx.font = "bold 24px sans-serif"; ctx.fillText("YANJIUSUO · FACE LAB", W / 2, 70);
-  ctx.fillStyle = "#f0c9cf"; ctx.font = "30px sans-serif"; ctx.fillText(`${P.rel}五官相似度`, W / 2, 130);
+  ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.font = "bold 24px sans-serif"; ctx.fillText("YANJIUSUO · FACE LAB", W / 2, 70);
+  ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.font = "30px sans-serif"; ctx.fillText(`${P.rel}五官相似度`, W / 2, 130);
   const face = (img, x) => {
     ctx.save(); ctx.beginPath(); ctx.arc(x, 300, 115, 0, 7); ctx.clip();
     ctx.drawImage(img, x - 115, 185, 230, 230); ctx.restore();
-    ctx.strokeStyle = "#c8566b"; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, 300, 119, 0, 7); ctx.stroke();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, 300, 119, 0, 7); ctx.stroke();
   };
   face(ia, 220); face(ib, 530);
-  ctx.fillStyle = "#c8566b"; ctx.beginPath(); ctx.arc(W / 2, 300, 40, 0, 7); ctx.fill();
-  ctx.fillStyle = "#fff"; ctx.font = "bold 40px sans-serif"; ctx.fillText("♥", W / 2, 314);
-  ctx.fillStyle = "#f0c9cf"; ctx.font = "24px sans-serif";
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(W / 2, 300, 40, 0, 7); ctx.fill();
+  ctx.fillStyle = TH().a; ctx.font = "bold 40px sans-serif"; ctx.fillText("♥", W / 2, 314);
+  ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.font = "24px sans-serif";
   ctx.fillText(styleA, 220, 458); ctx.fillText(styleB, 530, 458);
   ctx.fillStyle = "#fff"; ctx.font = "bold 130px sans-serif"; ctx.fillText(`${P.pct}%`, W / 2, 600);
   ctx.font = "bold 40px sans-serif";
   const tw = ctx.measureText(P.title).width + 60;
-  ctx.fillStyle = "#c8566b"; roundRect(ctx, W / 2 - tw / 2, 630, tw, 70, 35); ctx.fill();
-  ctx.fillStyle = "#fff"; ctx.fillText(P.title, W / 2, 680);
+  ctx.fillStyle = "#fff"; roundRect(ctx, W / 2 - tw / 2, 630, tw, 70, 35); ctx.fill();
+  ctx.fillStyle = TH().a; ctx.fillText(P.title, W / 2, 680);
 
   ctx.textAlign = "left";
   ctx.fillStyle = "#2b2230"; ctx.font = "bold 36px sans-serif"; ctx.fillText("最像的地方", 60, 790);
   P.similar.forEach((t, i) => {
-    ctx.fillStyle = "#c8566b"; ctx.beginPath(); ctx.arc(78, 838 + i * 56, 10, 0, 7); ctx.fill();
+    ctx.fillStyle = TH().a; ctx.beginPath(); ctx.arc(78, 838 + i * 56, 10, 0, 7); ctx.fill();
     ctx.fillStyle = "#2b2230"; ctx.font = "30px sans-serif"; ctx.fillText(t, 104, 848 + i * 56);
   });
   if (P.diffs.length) {
@@ -733,12 +826,16 @@ async function makePairPoster(P, avA, avB, styleA, styleB) {
       ctx.fillStyle = "#2b2230"; ctx.font = "28px sans-serif"; ctx.fillText(t, 104, 1108 + i * 52);
     });
   }
-  ctx.fillStyle = "#2b2230"; ctx.fillRect(0, 1200, W, 134);
+  ctx.fillStyle = popGrad(ctx, W, 134, 1200); ctx.fillRect(0, 1200, W, 134);
   ctx.fillStyle = "#fff"; ctx.font = "bold 34px sans-serif"; ctx.fillText(PROMO.posterLine, 60, 1262);
-  ctx.fillStyle = "#f0c9cf"; ctx.font = "24px sans-serif"; ctx.fillText("和你的TA测测有多像 · 照片不上传", 60, 1302);
-  ctx.fillStyle = "#fff"; roundRect(ctx, W - 160, 1215, 104, 104, 10); ctx.fill();
-  ctx.fillStyle = "#8a7f88"; ctx.font = "20px sans-serif"; ctx.textAlign = "center"; ctx.fillText("二维码", W - 108, 1275);
+  ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.font = "24px sans-serif"; ctx.fillText("和你的TA测测有多像 · 照片不上传", 60, 1302);
   showPosterImage(cv.toDataURL("image/jpeg", 0.92), "颜究所合拍.jpg");
+}
+function popGrad(ctx, w, h, y0 = 0) {
+  const g = ctx.createLinearGradient(0, y0, w, y0 + h);
+  const [c0, c1, c2] = TH().stops;
+  g.addColorStop(0, c0); g.addColorStop(0.42, c1); g.addColorStop(1, c2);
+  return g;
 }
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);

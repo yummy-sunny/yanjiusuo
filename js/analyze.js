@@ -8,6 +8,9 @@ const PAIRS = [
   [50, 280], [205, 425],
 ];
 const MIDLINE = [10, 151, 9, 168, 6, 197, 195, 5, 4, 1, 2, 164, 0, 17, 152];
+// 嘴唇外轮廓 / 内轮廓（口红试色用）
+export const LIP_OUTER = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146];
+export const LIP_INNER = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95];
 
 export function measure(lm, img) {
   const W = img.naturalWidth || img.width;
@@ -110,7 +113,7 @@ export function measure(lm, img) {
     symmetry: { symDev },
     skin,
     // 画测量图要用的点（扶正前的原图坐标）
-    pts: Object.fromEntries([10, 9, 2, 152, 13, 14, 33, 133, 362, 263, 234, 454, 64, 294, 61, 291, 172, 397, 168, 1, 105, 334, 52, 282].map((i) => [i, raw(i)])),
+    pts: Object.fromEntries([...new Set([10, 9, 2, 152, 13, 14, 33, 133, 362, 263, 234, 454, 64, 294, 61, 291, 172, 397, 168, 1, 105, 334, 52, 282, ...LIP_OUTER, ...LIP_INNER, 50, 280, 205, 425])].map((i) => [i, raw(i)])),
     roll,
   };
 }

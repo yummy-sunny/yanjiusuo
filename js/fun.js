@@ -183,6 +183,67 @@ export function pairCompare(A, B, relKey) {
   return { pct, title, similar, diffs, rel: rel.label };
 }
 
+// ---------- 6. 古风前世脸 ----------
+// 按风格九宫格（量感 × 曲直）匹配身份，色彩季型决定朝代；纯属娱乐
+const PAST = {
+  f: [
+    [["江南采莲女", "眉眼弯弯笑语甜，一船莲叶一船诗"], ["书香小才女", "腹有诗书气自华，春风十里不如她"], ["女扮男装的少年侠客", "一袭青衫一柄剑，谁说女子不如男"]],
+    [["名门闺秀", "温婉如玉眉如画，一笑春风满院香"], ["宫廷女史官", "笔下春秋三千卷，眼中山河自从容"], ["商号女掌柜", "算盘一响金满堂，巾帼何须让儿郎"]],
+    [["大唐公主", "金钗步摇映霞光，一笑倾城万人望"], ["母仪天下的皇后", "凤冠霞帔镇六宫，端庄大气自天成"], ["驰骋沙场的女将军", "红缨银枪踏边关，眉间英气胜须眉"]],
+  ],
+  m: [
+    [["鲜衣怒马少年郎", "鲜衣怒马少年时，一笑满城春意浓"], ["仗剑天涯的江湖少侠", "一壶浊酒一把剑，少年意气走天涯"], ["白衣胜雪的剑客", "白衣胜雪剑如霜，独立寒峰不染尘"]],
+    [["翩翩状元郎", "金榜题名春风面，温润如玉世无双"], ["游历四方的书生侠客", "读万卷书行万里，半为诗酒半为侠"], ["运筹帷幄的少年丞相", "胸中自有百万兵，谈笑之间定乾坤"]],
+    [["风流倜傥的王爷", "一双含情眉眼目，半城烟雨半城心"], ["镇守一方的侯爷", "沉稳如山镇八方，一诺千金重如岗"], ["威震边关的大将军", "铁甲寒光照大漠，一声令下万军从"]],
+  ],
+};
+const ERA = { 春: "盛唐", 夏: "北宋", 秋: "大明", 冬: "魏晋" };
+const ERA_WHY = { 春: "暖调明亮的气色，像盛唐的富丽明媚", 夏: "柔和清透的冷调，像北宋的雅致含蓄", 秋: "浓郁沉稳的暖调，像大明的端方厚重", 冬: "黑白分明的高对比，像魏晋的风骨清朗" };
+export function pastLife(c, user) {
+  const [who, poem] = PAST[user.gender][c.volume][c.line];
+  const vol = ["小巧", "适中", "大气"][c.volume], lin = ["柔和", "舒展", "利落"][c.line];
+  return {
+    era: ERA[c.season], who, poem: poem.split("，"),
+    why: `你是${c.disp.shape}、${c.eye}，五官${vol}、线条${lin}，气质最像「${who}」；${ERA_WHY[c.season]}。`,
+  };
+}
+
+// ---------- 7. 测龄感 ----------
+const AGE_BASE = { 12: 15, 18: 21, 25: 29, 35: 39, 45: 50 };
+export function ageLook(m, c, user) {
+  const z = (v) => clamp(v, -2, 2);
+  const f = [
+    ["脸型圆润饱满", "脸型修长、轮廓清晰", z((1.28 - m.face.LW) / 0.1)],
+    ["眼睛大而有神", "眼型细长、眼神沉稳", z((m.eyes.eyeToFace - 0.2) / 0.015)],
+    ["下巴小巧", "下巴修长有骨感", z((1.9 - m.thirds.lipChin) / 0.3)],
+    ["中庭比例舒展", "鼻子到下巴的距离偏长", z((m.thirds.midToLow - 1) / 0.1)],
+    ["嘴唇饱满有肉感", "唇形薄而利落", z((m.lips.lipThick - 0.09) / 0.015)],
+    ["线条柔和", "线条利落有棱角", z(c.curveIndex / 2)],
+  ];
+  if (m.skin) f.push(["肤色均匀干净", "肤色有轻微不均", z((8 - m.skin.evenness) / 3)]);
+  const Y = f.reduce((s, x) => s + x[2], 0) / f.length;
+  const off = Math.round(clamp(-Y * 3 - 1, -6, 4)); // 整体略偏向"显年轻"
+  const base = AGE_BASE[user.age] || 25;
+  const look = Math.max(+user.age < 18 ? 11 : 16, base + off);
+  const d = look - base;
+  const line = d < 0 ? `比同龄人显小约 ${-d} 岁` : d > 0 ? `比同龄人显成熟约 ${d} 岁（成熟感 = 气场和可靠感）` : "和同龄人差不多，状态刚刚好";
+  const sorted = [...f].sort((a, b) => b[2] - a[2]);
+  return {
+    look, line,
+    young: sorted.filter((x) => x[2] > 0.3).slice(0, 3).map((x) => x[0]),
+    mature: sorted.filter((x) => x[2] < -0.3).slice(-2).reverse().map((x) => x[1]),
+  };
+}
+
+// ---------- 8. 色彩试衣 / 口红试色 ----------
+// 每个季型 3 个适合色 + 1 个对比色（不适合，用来对比效果）
+export const TRY = {
+  春: { lips: [["珊瑚橘", "#E9735F"], ["蜜桃粉", "#EE8F86"], ["暖豆沙", "#C47A6A"]], lipBad: ["冷紫红", "#8E3B5E"], drapeBad: ["冷灰", "#8A8D93"], blush: "#F3A08A" },
+  夏: { lips: [["玫瑰豆沙", "#C77A8A"], ["冷调粉", "#D98BA0"], ["莓果色", "#A8445E"]], lipBad: ["橘红", "#E4572E"], drapeBad: ["橘色", "#E8772E"], blush: "#E9A3B5" },
+  秋: { lips: [["砖红", "#A84636"], ["焦糖奶茶", "#A8674F"], ["南瓜色", "#C4612E"]], lipBad: ["冷粉", "#E8A0B4"], drapeBad: ["冰蓝", "#BFE3F2"], blush: "#D98B6A" },
+  冬: { lips: [["正红", "#C0102C"], ["酒红", "#7B1E3A"], ["冷调玫红", "#B0245E"]], lipBad: ["珊瑚橘", "#F08870"], drapeBad: ["土黄", "#B8923A"], blush: "#D9839E" },
+};
+
 // ---------- 2. 四地区审美打分 ----------
 export function regionScores(m, c, user) {
   const M = user.gender === "m";
