@@ -70,6 +70,10 @@ button { font: inherit; cursor: pointer; border: 0; }
 .style-name { display: inline-block; margin-top: 12px; background: var(--rose); padding: 6px 18px; border-radius: 99px; font-weight: 700; font-size: 18px; }
 .headline { margin-top: 12px; font-size: 15px; color: #f0c9cf; line-height: 1.6; }
 .note { font-size: 11px; opacity: .55; margin-top: 10px; }
+.who { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: #f0c9cf; margin: -4px 0 16px; }
+.who-seg { display: flex; background: rgba(255,255,255,.1); border-radius: 99px; padding: 2px; }
+.who-seg button { padding: 4px 10px; border-radius: 99px; font-size: 12px; color: #f0c9cf; background: transparent; }
+.who-seg button.on { background: var(--rose); color: #fff; font-weight: 700; }
 
 .sec { background: #fff; border-radius: 18px; padding: 20px; margin-top: 14px; box-shadow: 0 6px 20px rgba(43,34,48,.05); }
 .sec h2 { font-size: 19px; display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }

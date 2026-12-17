@@ -1,7 +1,7 @@
 import { FaceLandmarker, FilesetResolver } from "../lib/vision_bundle.mjs";
-import { measure } from "./analyze.js?v=6";
-import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS } from "./fun.js?v=6";
-import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=6";
+import { measure } from "./analyze.js?v=7";
+import { starMatch, regionScores, percentiles, rarity, pairCompare, RELATIONS } from "./fun.js?v=7";
+import { classify, styleOf, scores, features, shapeInfo, SEASON, skinInfo, makeup, ageTips, headline } from "./content.js?v=7";
 
 // 引流位：上架前改成你自己的店铺 / 服务信息
 const PROMO = {
@@ -258,6 +258,12 @@ function render(R) {
   $("#report").innerHTML = `
   <div class="r-head">
     <div class="brand">YANJIUSUO · FACE LAB</div>
+    <div class="who">
+      <span>按</span>
+      <div class="who-seg" data-k="gender">${[["f", "女生"], ["m", "男生"]].map(([v, t]) => `<button data-v="${v}" class="${user.gender === v ? "on" : ""}">${t}</button>`).join("")}</div>
+      <div class="who-seg" data-k="age">${[["18", "18-24"], ["25", "25-34"], ["35", "35-44"], ["45", "45+"]].map(([v, t]) => `<button data-v="${v}" class="${user.age === v ? "on" : ""}">${t}</button>`).join("")}</div>
+      <span>分析 · 选错了点一下就能换</span>
+    </div>
     <img class="avatar" src="${avatar}" alt="" />
     <div class="score">${sc.total}<small> / 100</small></div>
     <div class="style-name">${style.n}</div>
@@ -415,6 +421,19 @@ function render(R) {
   $("#posterBtn").onclick = () => makePoster(R, avatar);
   $("#againBtn").onclick = () => show("home");
   setupPair(R, avatar);
+  // 报告里一键切换男女 / 年龄：直接用已测好的数据重新生成，不用重新识别
+  document.querySelectorAll("#report .who-seg").forEach((seg) => {
+    seg.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || b.classList.contains("on")) return;
+      user[seg.dataset.k] = b.dataset.v;
+      document.querySelectorAll(`.seg[data-name="${seg.dataset.k}"] button`).forEach((x) => x.classList.toggle("on", x.dataset.v === b.dataset.v));
+      const R2 = build(R.m);
+      window.__report = R2;
+      render(R2);
+      window.scrollTo(0, 0);
+    });
+  });
 }
 
 // ---------- 雷达图 ----------
@@ -504,7 +523,7 @@ function showPair(R, avatar, other, rel) {
   $("#pairPosterBtn").onclick = () => makePairPoster(P, avatar, av2, R.style.n, style2.n);
 }
 
-import * as C from "./content.js?v=6";
+import * as C from "./content.js?v=7";
 function STRENGTH_TEXT(key, m) { return C.__strength(key, m); }
 function IMPROVE_TEXT(key, m, F) { return C.__improve(key, m, F); }
 
